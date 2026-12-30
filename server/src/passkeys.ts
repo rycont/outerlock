@@ -236,6 +236,7 @@ export const page = () => `<!doctype html>
 <body>
 <button id="login">로그인</button>
 <button id="register">등록</button>
+<button id="logout">로그아웃</button>
 <script type="module">
 const fromBase64url = (value) => Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')), (c) => c.charCodeAt(0))
 const toBase64url = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')
@@ -256,6 +257,10 @@ document.querySelector('#register').onclick = async () => {
   } }
   const result = await fetch('/auth/passkeys/register/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   document.body.textContent = result.ok ? '등록됨' : '실패'
+}
+document.querySelector('#logout').onclick = async () => {
+  await fetch('/auth/passkeys/logout', { method: 'POST' })
+  document.body.textContent = '로그아웃됨'
 }
 document.querySelector('#login').onclick = async () => {
   const options = await (await fetch('/auth/passkeys/login/options', { method: 'POST' })).json()

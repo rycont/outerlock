@@ -16,8 +16,13 @@ lock working the whole way and leaves every old row readable.
 
 ## 2. Bindings
 
-The new server reads: `AUTHORITY` (D1), `LOCK` (KV), `RELEASES` (R2), `EMAIL` (send_email), `ALLOWED_FROM`, `MAIL_COMMAND_TO`, `NEXTDNS_API_KEY`,
-`FCM_SERVICE_ACCOUNT`, `PASSKEY_ORIGIN`, `ENROL_SECRET`. Nothing else.
+The new server reads: `AUTHORITY` (D1), `RELEASES` (R2), `ALLOWED_FROM`,
+`MAIL_COMMAND_TO`, `NEXTDNS_API_KEY`, `NEXTDNS_DRYRUN`, `FCM_SERVICE_ACCOUNT`,
+`PASSKEY_ORIGIN`, `ENROL_SECRET`. There is no KV binding at all: the release
+manifest is `latest.json` in the R2 bucket, next to the artifacts.
+
+Both old KV namespaces (the state one and the mail inbox) are dead weight after
+the cutover and go on the post-deploy deletion list in §9.
 
 ## 3. Migration
 
@@ -121,23 +126,22 @@ never gated.
 ## 9. KV cleanup after the deploy
 
 The old KV keys are cleanup, not a migration: nothing is copied out of them, and
-the new server never reads them. Delete them only after the new server answers
-`/locked` and `/feature-state` correctly, and only then — the old worker reads
-these keys for as long as it is the live one, so an early delete drops the lock
-state.
+the new server has no KV binding at all. Delete them only after the new server
+answers `/locked` and `/releases/manifest` correctly, and only then — the old
+workers read these keys for as long as they are live, so an early delete drops
+the lock state and the release manifest.
 
-From the `LOCK` namespace, delete: `locked`, `lock_rev`, `last_set`,
-`blocklist`, `targets`, `targets_nextdns`, `playgate`, `manifest`,
-`manifest:fraction`, `manifest:rates`, `nextdns:sync`, `feed`, `feed_events`,
-and the seven `img:*` keys.
+There is nothing left to keep. Delete both namespaces whole:
 
-Keep `releases`: the new server reads it.
-
-The `INBOX` namespace (`1c86a0bebce34550a618229fb538b71c`) is dead once the new
-server is live: the mail queue belonged to the two-worker split, and mail now
-runs inline in the email handler. Its four remaining `msg/*` keys expire within
-the week anyway. Delete the whole namespace after the same verification, never
-before — until the deploy the old mail worker still reads it.
+- `LOCK` (`846fdfd3e8c0443d94d25ee181a062ed`): `locked`, `lock_rev`, `last_set`,
+  `blocklist`, `targets`, `targets_nextdns`, `playgate`, `manifest`,
+  `manifest:fraction`, `manifest:rates`, `nextdns:sync`, `feed`, `feed_events`,
+  `releases`, and the seven `img:*` keys.
+- `INBOX` (`1c86a0bebce34550a618229fb538b71c`): the four `msg/*` keys expire on
+  their own within the week; the namespace goes with them.
 
 The `SESSION` and `afkathon-2026-session` namespaces belong to other projects
 and are not ours to touch.
+
+Before deleting `releases`, confirm `latest.json` is already in the
+`outerlock-releases` bucket with the artifacts; see §4 for the publish path.

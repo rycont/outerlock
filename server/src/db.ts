@@ -5,7 +5,6 @@ export const db = (env: Env) => drizzle(env.AUTHORITY, { schema })
 
 export interface Env {
     AUTHORITY: D1Database
-    LOCK: KVNamespace
     RELEASES: R2Bucket
     ALLOWED_FROM: string
     MAIL_COMMAND_TO: string

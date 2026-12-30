@@ -22,18 +22,22 @@ const manifest = {
 
 const env = (stored: unknown = manifest) =>
     ({
-        LOCK: { get: async () => (stored === null ? null : JSON.stringify(stored)) },
         RELEASES: {
-            get: async (key: string) =>
-                key === 'android/outerlock-v61.apk'
-                    ? {
-                          size: 12,
-                          httpEtag: '"etag"',
-                          writeHttpMetadata: (headers: Headers) =>
-                              headers.set('content-type', 'application/vnd.android.package-archive'),
-                          body: new Response('apk').body,
-                      }
-                    : null,
+            get: async (key: string) => {
+                if (key === 'latest.json')
+                    return stored === null
+                        ? null
+                        : { json: async () => stored }
+                if (key === 'android/outerlock-v61.apk')
+                    return {
+                        size: 12,
+                        httpEtag: '"etag"',
+                        writeHttpMetadata: (headers: Headers) =>
+                            headers.set('content-type', 'application/vnd.android.package-archive'),
+                        body: new Response('apk').body,
+                    }
+                return null
+            },
         },
     }) as any
 

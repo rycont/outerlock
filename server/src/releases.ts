@@ -1,4 +1,5 @@
-// Release channel: the manifest is one KV value, the artifacts live in R2.
+// Release channel: the publish pipeline drops latest.json into the bucket next
+// to the artifacts, and this server reads it from there.
 import type { Env } from './db.ts'
 
 const PLATFORMS = ['android', 'desktop', 'zen'] as const
@@ -26,15 +27,15 @@ const pick = (item: any) => ({
 export async function releases(request: Request, env: Env, url: URL) {
     if (request.method !== 'GET') return null
     if (url.pathname === '/releases/manifest') {
-        const stored = await env.LOCK.get('releases')
-        if (!stored)
+        const object = await env.RELEASES?.get('latest.json')
+        if (!object)
             return Response.json(
                 { ok: false, error: 'no releases yet' },
                 { status: 404 },
             )
         let raw: any
         try {
-            raw = JSON.parse(stored)
+            raw = await object.json()
         } catch {
             return Response.json({ error: 'invalid manifest' }, { status: 503 })
         }
@@ -58,8 +59,8 @@ export async function releases(request: Request, env: Env, url: URL) {
     }
     // The Zen extension reads its update manifest from here.
     if (url.pathname === '/releases/zen/updates.json') {
-        const stored = await env.LOCK.get('releases')
-        const zen = stored ? JSON.parse(stored)?.zen : null
+        const manifest = await env.RELEASES?.get('latest.json')
+        const zen = manifest ? (await manifest.json<any>())?.zen : null
         if (!zen || !valid(zen, 'zen'))
             return Response.json(
                 { addons: {} },
