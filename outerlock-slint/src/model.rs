@@ -325,7 +325,6 @@ mod tests {
         assert_eq!(open_time_text(at(26, 23, 58), at(27, 0, 4)), "내일 0시 4분");
     }
     #[test]
-    #[test]
     fn malformed_policy_does_not_open() {
         assert!(LockState::decode("{}").is_none());
         assert!(!LockState::decode("[]").unwrap().locked);
