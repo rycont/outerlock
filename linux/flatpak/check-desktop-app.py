@@ -8,7 +8,7 @@ desktop session store works without host binaries that the sandbox hides.
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / 'app' / 'src'
 
 def main():

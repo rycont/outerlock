@@ -63,15 +63,20 @@ jobs:
         run: |
           set -euo pipefail
           changed=$(git diff --name-only HEAD^ HEAD)
-          printf '%s\n' "$changed" | head -20
+          # The list goes to a file: piping a long list into grep -q or head lets
+          # the reader exit first and SIGPIPE the writer, which pipefail reports
+          # as a failed step on any commit that touches many files.
+          list=$RUNNER_TEMP/changed-paths.txt
+          printf '%s\n' "$changed" >"$list"
+          sed -n '1,20p' "$list"
           # Everything under src/, ui/, the Cargo files, build.rs, ci/ and the
           # workflows feeds both platforms, so both build unless every path is
           # provably one platform's own.
           linux=1; android=1
           if [ -z "$changed" ]; then linux=1; android=1
-          elif ! printf '%s\n' "$changed" | grep -Eq '^(app/(src|ui)/|app/(Cargo\.toml|Cargo\.lock|build\.rs)$|app/(ci|hot-update)/|\.github/workflows/)'; then
-            if printf '%s\n' "$changed" | grep -Eq '^app/android/' && ! printf '%s\n' "$changed" | grep -Eq '^app/desktop/'; then linux=0; fi
-            if printf '%s\n' "$changed" | grep -Eq '^app/desktop/' && ! printf '%s\n' "$changed" | grep -Eq '^app/android/'; then android=0; fi
+          elif ! grep -Eq '^(app/(src|ui)/|app/(Cargo\.toml|Cargo\.lock|build\.rs)$|app/(ci|hot-update)/|\.github/workflows/)' "$list"; then
+            if grep -Eq '^app/android/' "$list" && ! grep -Eq '^app/desktop/' "$list"; then linux=0; fi
+            if grep -Eq '^app/desktop/' "$list" && ! grep -Eq '^app/android/' "$list"; then android=0; fi
           fi
           printf 'linux=%s\nandroid=%s\n' "$linux" "$android" >>"$GITHUB_OUTPUT"
       # A push carries no inputs, so the run reads the published sequence and
