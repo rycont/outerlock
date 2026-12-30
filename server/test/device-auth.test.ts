@@ -98,6 +98,27 @@ describe('a partial unlock', () => {
         ])
     })
 
+    it('opens nothing ordinary while the social mode is off', async () => {
+        database.exec("UPDATE feature_state SET enabled = 0 WHERE name = 'social-mode'")
+        await expect(
+            call(
+                router.unlockSet,
+                { until: Date.now() + 60_000 },
+                { context: context({}, true) },
+            ),
+        ).rejects.toThrow()
+    })
+
+    it('still opens for an emergency unlock while the mode is off', async () => {
+        database.exec("UPDATE feature_state SET enabled = 0 WHERE name = 'social-mode'")
+        const reply = await call(
+            router.unlockSet,
+            { until: Date.now() + 60_000, rate: { num: 2, den: 1 } },
+            { context: context({}, true) },
+        )
+        expect(reply.locked).toBe(false)
+    })
+
     it('refuses a target the catalog does not have', async () => {
         await expect(
             call(

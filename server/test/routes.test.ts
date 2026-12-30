@@ -14,6 +14,7 @@ describe('the endpoint set', () => {
                 'DELETE /device',
                 'DELETE /feature-state',
                 'GET /balance',
+                'GET /catalog',
                 'GET /feature-state',
                 'GET /locked',
                 'GET /unlock',

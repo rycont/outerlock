@@ -52,15 +52,19 @@ export const unlockSet = base
             context.ctx.waitUntil(sync(context.env))
             return { locked: true, relockAt: null }
         }
-        // Opening is what the social mode exists to allow; closing never is.
+        if (open) await close(store, open, now)
+        const rate = input.rate ?? { num: 1, den: 1 }
+        // The social mode is what allows an ordinary unlock. The emergency
+        // unlock in settings is its own path and is charged double, so it works
+        // whether the mode is on or not.
+        const emergency = rate.den > 0 && rate.num === 2 * rate.den
         const mode = await store
             .select()
             .from(featureState)
             .where(eq(featureState.name, SOCIAL_MODE))
             .get()
-        if (mode?.enabled !== 1) refuse('CONFLICT', 'social_mode_off')
-        if (open) await close(store, open, now)
-        const rate = input.rate ?? { num: 1, den: 1 }
+        if (!emergency && mode?.enabled !== 1)
+            refuse('CONFLICT', 'social_mode_off')
         // Opening costs the balance; it cannot be spent into the negative.
         const seconds = Math.floor((input.until - now) / 1000)
         const cost = Math.floor((seconds * rate.num) / rate.den)
