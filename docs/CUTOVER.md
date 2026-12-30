@@ -45,18 +45,54 @@ holds the one live session, `ledger` has the same balance as before, and
 
 ## 4. Deploy
 
-Deploy the new server from the NAS: `cd server && npm ci && npm run deploy`.
+The cutover deploys through Workers Builds, so the first deploy exercises the
+same path every later deploy uses. There is no manual `cf deploy` from the NAS.
+
+Order:
+
+1. Finish every push to `main`. Nothing may be pushed after the trigger exists
+   until the migration is done.
+2. Create the build configuration once, from the NAS:
+
+       cf builds workers create outerlock \
+         --git-repository-provider-type github \
+         --git-repository-repo-id <repo id: gh api repos/rycont/outerlock --jq .id> \
+         --git-repository-repo-name outerlock \
+         --git-repository-provider-account-name rycont \
+         --git-repository-branch main \
+         --previews-base-config-root-directory server \
+         --previews-base-config-build-command "npm ci" \
+         --previews-base-config-deploy-command "npm run deploy" \
+         --previews-base-config-build-token-uuid <build token>
+
+   The build token comes from `cf builds tokens list` (one exists:
+   `609af242-81d1-41ae-b4d3-e7073dd448bb`); `cf builds tokens create` mints a
+   fresh one if it should be per-project. No dashboard step is needed for it.
+3. Run the D1 migration (section 3) with the `cf` CLI login from the NAS
+   (`cf d1 query`); its OAuth scopes include `d1: write` and
+   `workers-scripts: write`, so no separate token is needed. `cf accounts tokens`
+   can mint a scoped API token instead if one is wanted. The old worker loses
+   its tables here, so the lock is fail-closed for the seconds it takes.
+4. Fire the build: `cf builds create outerlock`, or retry the head commit.
+5. Verify `/locked`, `/feature-state` and `/releases/manifest` on the new
+   worker, then push the client commits.
+
 The Relay Durable Object class is declared through `exports` in the config;
-dropping the declaration is what removes it. Confirm it in the deploy output
+dropping the declaration is what removes it. Confirm it in the build output
 (`exports reconciliation`) — the class must be gone when the run ends. Its
 storage held the old passkeys and sessions; he agreed to re-enrol instead of
 copying them.
 
-Workers Builds still points at the deleted `workers/main`, which is why no push
-deploys anything right now. That trigger is dashboard-only for us: one step for
-him, with root directory `server`, build command `npm ci`, deploy command
-`npm run deploy`, and `CLOUDFLARE_API_TOKEN` plus
-`CLOUDFLARE_ACCOUNT_ID=151c47aea09345bea53fef9648b8b958` in the environment.
+Before the first real build, run `cf deploy --dry-run` from `server/` with the
+generated config and read the output. It must not contain an `Autoconfig` line:
+when it does, the CLI ignored `cloudflare.config.template.ts` and guessed the
+settings itself, and the build would deploy without the D1 and R2 bindings. The
+config is generated at build time by `ci/worker-production-config.py` from the
+template with the live values filled in (D1
+`51b37738-ec32-41b8-b0ed-8bc2365e0ca3`, R2 `outerlock-releases`,
+`ALLOWED_FROM=rico_@mail.instinct.com`,
+`MAIL_COMMAND_TO=outerlock@outerlock.postica.app`); secrets come from the
+deployment environment and never enter the repository.
 
 The release manifest moved to R2, so the publish script changes with it. The
 one that publishes today is `/root/outerlock/rel59-b.sh` on the NAS: it uploads
@@ -65,18 +101,6 @@ now also uploads the same manifest as `latest.json` to the same bucket, and its
 `url` fields already point at `/releases/<platform>/<file>`, which is what the
 artifact route serves. The KV write stays until the cutover, because the old
 worker still reads it; delete that line once the new server is live.
-
-Before the real deploy, run `cf deploy --dry-run` and read the output. It must
-not contain an `Autoconfig` line: when it does, the CLI ignored
-`cloudflare.config.template.ts` and guessed the settings itself, and the deploy
-would land without the D1 and KV bindings. The real config is generated at
-deploy time from the template with the live values filled in (D1
-`51b37738-ec32-41b8-b0ed-8bc2365e0ca3`, `LOCK`
-`846fdfd3e8c0443d94d25ee181a062ed`, `INBOX`
-`1c86a0bebce34550a618229fb538b71c`, R2 `outerlock-releases`,
-`ALLOWED_FROM=rico_@mail.instinct.com`,
-`MAIL_COMMAND_TO=outerlock@outerlock.postica.app`); the secrets come from the
-deployment environment and never enter the repository.
 
 ## 5. Enrol
 
