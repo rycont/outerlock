@@ -294,9 +294,6 @@ jobs:
       inputs.publish-run-id == ''
       && (needs.changes.outputs.android == '1' || needs.changes.outputs.shell == '1')
     runs-on: ubuntu-24.04
-    # The shell APK is signed here, so this job needs the same environment the
-    # signing job reads the keystore from.
-    environment: outerlock-production
     timeout-minutes: 35
     env:
       # sccache refuses to wrap an incremental build, and on a fresh runner the
@@ -351,40 +348,6 @@ jobs:
       # and fails on the phone the first time it is called.
       - name: Every declared native must exist in the built libraries
         run: python3 ci/check-jni-symbols.py out/android android/app/src/main/java
-      - name: Cache the Gradle distribution and caches
-        if: needs.changes.outputs.shell == '1'
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: |
-            ~/.gradle/wrapper
-            ~/.gradle/caches
-          key: gradle-${{ runner.os }}-${{ hashFiles('outerlock-slint/android/**/*.gradle', 'outerlock-slint/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
-      - name: Build and sign the shell APK
-        if: needs.changes.outputs.shell == '1'
-        env:
-          ANDROID_CERT_SHA256: ${{ vars.OUTERLOCK_ANDROID_CERT_SHA256 }}
-          SHELL_VERSION_CODE: ${{ inputs.shell-version-code || needs.changes.outputs.shell-version-code }}
-          APK_KEYSTORE_B64: ${{ secrets.OUTERLOCK_ANDROID_KEYSTORE_B64 }}
-          APK_STORE_PW: ${{ secrets.OUTERLOCK_ANDROID_KEYSTORE_PASSWORD }}
-          APK_SIGNING_ALIAS: ${{ vars.OUTERLOCK_ANDROID_KEY_ALIAS }}
-          FIREBASE_CONFIG_B64: ${{ secrets.OUTERLOCK_ANDROID_GOOGLE_SERVICES_JSON_B64 }}
-          RISH_DEX_GZ_B64: ${{ secrets.OUTERLOCK_RISH_DEX_GZ_B64 }}
-          RISH_DEX_SHA256: ${{ vars.OUTERLOCK_RISH_DEX_SHA256 }}
-          OUTPUT: ${{ github.workspace }}/outerlock-slint/out/android
-          BOOTSTRAP: ${{ github.workspace }}/outerlock-slint/out/android/android-bootstrap.so
-        run: |
-          set -euo pipefail
-          test -s "$BOOTSTRAP"
-          rish=$(mktemp "$RUNNER_TEMP/outerlock-rish.XXXXXXXX")
-          trap 'rm -f -- "$rish"' EXIT
-          printf '%s' "$RISH_DEX_GZ_B64" | base64 -d | gzip -dc | head -c 90001 >"$rish"
-          test -s "$rish"
-          test "$(wc -c <"$rish")" -le 90000
-          export RISH_DEX_B64
-          RISH_DEX_B64=$(base64 -w0 -- "$rish")
-          unset RISH_DEX_GZ_B64
-          bash ci/build-shell-apk.sh
       - name: Save the Android libraries
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -415,7 +378,6 @@ jobs:
       RUNTIME_SEQUENCE: ${{ inputs.runtime-sequence || needs.changes.outputs.sequence }}
       SHELL_VERSION_CODE: ${{ inputs.shell-version-code || needs.changes.outputs.shell-version-code }}
       SHELL_RELEASE: ${{ needs.changes.outputs.shell }}
-      SHELL_APK: ${{ needs.changes.outputs.shell == '1' && format('{0}/outerlock-slint/out/downloaded/outerlock-shell.apk', github.workspace) || '' }}
       ANDROID_CERT_SHA256: ${{ vars.OUTERLOCK_ANDROID_CERT_SHA256 }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
