@@ -441,8 +441,9 @@ impl Api {
         token: &AccessToken,
         minutes: u32,
         rate: crate::model::Rate,
+        targets: &[String],
     ) -> Result<UnlockReply, Error> {
-        let (until, body) = unlock_until(minutes, rate)?;
+        let (until, body) = unlock_until(minutes, rate, targets)?;
         let reply: UnlockReply = self.post("/unlock", token, body)?;
         if reply.relock_at != Some(until) {
             return Err(Error::Malformed);
@@ -451,7 +452,11 @@ impl Api {
     }
 }
 
-fn unlock_until(minutes: u32, rate: crate::model::Rate) -> Result<(u64, Value), Error> {
+fn unlock_until(
+    minutes: u32,
+    rate: crate::model::Rate,
+    targets: &[String],
+) -> Result<(u64, Value), Error> {
     if !(1..=525_600).contains(&minutes)
         || rate.num == 0
         || rate.den == 0
@@ -462,10 +467,17 @@ fn unlock_until(minutes: u32, rate: crate::model::Rate) -> Result<(u64, Value), 
     let until = now_ms()
         .and_then(|now| now.checked_add(u64::from(minutes) * 60_000))
         .ok_or(Error::Malformed)?;
-    Ok((
-        until,
-        json!({"until": until, "rate": {"num": rate.num, "den": rate.den}}),
-    ))
+    // An empty list means the whole catalog: the server opens everything.
+    let body = if targets.is_empty() {
+        json!({"until": until, "rate": {"num": rate.num, "den": rate.den}})
+    } else {
+        json!({
+            "until": until,
+            "rate": {"num": rate.num, "den": rate.den},
+            "targets": targets,
+        })
+    };
+    Ok((until, body))
 }
 fn cookie_value(header: &str, name: &str) -> Option<String> {
     let value = header.split(';').next()?.trim();

@@ -15,6 +15,10 @@ use std::{
     sync::{Arc, Mutex, OnceLock, mpsc::Sender},
 };
 
+/// The packages this process last saw suspended, for a device that will not
+/// list its own packages.
+static LAST_SUSPENDED: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
+
 /// The app's own class loader, kept once so a native thread can reach app
 /// classes by name.
 static APP_LOADER: OnceLock<GlobalRef> = OnceLock::new();
@@ -326,14 +330,24 @@ impl Phone {
         use crate::android::shizuku::service::Request;
         // Every managed package is asked about, not just the wanted ones: a full
         // unlock has an empty wanted set, and the packages still suspended from
-        // the last lock have to be found and released.
+        // the last lock have to be found and released. When the device will not
+        // list what it has, the packages this process last saw suspended stand in
+        // for them, so the apply still runs.
         let listed = self.service_reply(&Request::Installed)?;
-        if !listed.ok {
-            return Err(listed
-                .error
-                .unwrap_or_else(|| crate::android::shizuku::APPLY_FAILED.to_string()));
-        }
-        let mut asked = listed.installed;
+        let mut asked: Vec<String> = if listed.ok {
+            listed.installed
+        } else {
+            crate::alog!(
+                "apply: installed list unavailable: {}",
+                listed.error.unwrap_or_default()
+            );
+            let remembered = LAST_SUSPENDED
+                .get_or_init(|| Mutex::new(BTreeSet::new()))
+                .lock()
+                .map(|set| set.clone())
+                .unwrap_or_default();
+            remembered.union(packages).cloned().collect()
+        };
         if !asked.iter().any(|name| name == crate::lock_plan::PLAY_STORE) {
             asked.push(crate::lock_plan::PLAY_STORE.to_string());
         }
@@ -358,6 +372,12 @@ impl Phone {
             .filter(|entry| entry.installed && entry.suspended)
             .map(|entry| entry.name.clone())
             .collect();
+        if let Ok(mut remembered) = LAST_SUSPENDED
+            .get_or_init(|| Mutex::new(BTreeSet::new()))
+            .lock()
+        {
+            *remembered = suspended.clone();
+        }
         let (mut suspend, mut unsuspend) =
             crate::lock_plan::plan(packages, &suspended, own.as_deref());
         crate::lock_plan::retain_installed(&mut suspend, &installed);

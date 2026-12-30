@@ -44,6 +44,9 @@ pub struct View {
     /// 열린 창이 지금 화면에 있는지. "지금 잠그기" 버튼이 이 값을 본다.
     pub open_active: bool,
     pub open_targets: Vec<DisplayTarget>,
+    /// What the unlock sheet can open one by one, and what is ticked there.
+    pub catalog: Vec<crate::model::CatalogRow>,
+    pub chosen: Vec<String>,
     pub status: String,
     /// Shizuku 셸이 응답하지 않을 때의 안내. 비어 있으면 카드를 띄우지 않는다.
     pub shizuku_problem: String,
@@ -54,6 +57,8 @@ pub enum Command {
     #[cfg(target_os = "android")]
     AuthAborted(String, bool),
     Social(String),
+    /// Tick or untick one catalog entry in the unlock sheet.
+    ToggleTarget(String),
     SocialOff,
     LockNow,
     Home,
@@ -76,6 +81,8 @@ struct Controller {
     push_pending: bool,
     rate: crate::model::Rate,
     auth_missing: bool,
+    /// Entries ticked in the unlock sheet. Empty means "everything".
+    chosen: std::collections::BTreeSet<String>,
 }
 
 pub fn run(
@@ -103,6 +110,7 @@ fn run_with_api(
             next_sync: Instant::now(),
             push_pending: false,
             rate: crate::model::Rate::EMERGENCY,
+            chosen: std::collections::BTreeSet::new(),
             auth_missing: false,
         };
         // A saved session decides the first screen. This reads local storage only:
@@ -234,6 +242,15 @@ impl Controller {
                 self.view.status.clear();
                 self.next_sync = Instant::now();
             }
+            Command::ToggleTarget(package) => {
+                // The picker never reaches the network; it only decides what the
+                // next unlock asks for.
+                if !self.chosen.remove(&package) {
+                    self.chosen.insert(package);
+                }
+                self.view.chosen = self.chosen.iter().cloned().collect();
+                return Ok(());
+            }
             action => {
                 self.restore_token()?;
                 let token = self.token.as_ref().ok_or(Error::Credentials)?;
@@ -244,7 +261,10 @@ impl Controller {
                             return Ok(());
                         };
                         let rate = if self.view.social { crate::model::Rate::NORMAL } else { self.rate };
-                        self.api.unlock(token, minutes, rate)?;
+                        // Nothing ticked means the whole catalog, which is what the
+                        // button said before there was a picker.
+                        let targets: Vec<String> = self.chosen.iter().cloned().collect();
+                        self.api.unlock(token, minutes, rate, &targets)?;
                     }
                     Command::SocialOff => {
                         // 서버가 플래그를 끄고 그 모드가 연 세션만 닫는다. 앱은 잠그지 않는다.
@@ -255,7 +275,7 @@ impl Controller {
                             self.bad_minutes();
                             return Ok(());
                         };
-                        self.api.unlock(token, minutes, crate::model::Rate::EMERGENCY)?;
+                        self.api.unlock(token, minutes, crate::model::Rate::EMERGENCY, &[])?;
                         self.view.emergency_active = true;
                     }
                     _ => unreachable!(),

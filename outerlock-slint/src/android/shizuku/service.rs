@@ -79,20 +79,65 @@ fn clear(env: &mut JNIEnv) {
     }
 }
 
-/// 설치된 패키지 이름. ParceledListSlice.getList() → List<ApplicationInfo>.
+/// 설치된 패키지 이름. 인터페이스 서명은 안드로이드 버전마다 다르고, 없는 서명을
+/// 부르면 NoSuchMethodError로 apply 전체가 죽는다(안드로이드 17에서 그랬다).
+/// 있는 서명을 차례로 시도하고, 하나도 없으면 이름 대신 이유를 돌려준다.
 fn installed(env: &mut JNIEnv, pm: &JObject) -> Result<Vec<String>, String> {
-    let slice = env
-        .call_method(pm, "getInstalledPackages", "(JI)Landroid/content/pm/ParceledListSlice;", &[
-            JValue::Long(0),
-            JValue::Int(0),
-        ])
-        .and_then(|v| v.l())
-        .map_err(|e| format!("getInstalledPackages: {e}"))?;
-    if slice.is_null() {
-        return Ok(Vec::new());
+    const CALLS: [(&str, u8); 4] = [
+        ("(JI)Landroid/content/pm/ParceledListSlice;", 2),
+        ("(J)Landroid/content/pm/ParceledListSlice;", 1),
+        ("(JI)Landroid/content/pm/ParceledListSlice;", 3),
+        ("(I)Landroid/content/pm/ParceledListSlice;", 4),
+    ];
+    let mut failures: Vec<String> = Vec::new();
+    for (signature, shape) in CALLS {
+        let slice = match shape {
+            1 => env.call_method(pm, "getInstalledPackages", signature, &[JValue::Long(0)]),
+            3 => env.call_method(
+                pm,
+                "getInstalledPackages",
+                signature,
+                &[JValue::Long(0), JValue::Int(0), JValue::Int(0)],
+            ),
+            4 => env.call_method(pm, "getInstalledPackages", signature, &[JValue::Int(0)]),
+            _ => env.call_method(
+                pm,
+                "getInstalledPackages",
+                signature,
+                &[JValue::Long(0), JValue::Int(0)],
+            ),
+        }
+        .and_then(|value| value.l());
+        let slice = match slice {
+            Ok(slice) => slice,
+            Err(error) => {
+                clear(env);
+                failures.push(format!("{signature}: {error}"));
+                continue;
+            }
+        };
+        if slice.is_null() {
+            failures.push(format!("{signature}: null"));
+            continue;
+        }
+        match package_names(env, &slice) {
+            Ok(names) => return Ok(names),
+            Err(error) => {
+                clear(env);
+                failures.push(format!("{signature}: {error}"));
+            }
+        }
     }
+    Err(format!(
+        "getInstalledPackages 없음 ({})",
+        failures.join("; ")
+    ))
+}
+
+/// ParceledListSlice.getList() → List<ApplicationInfo> → packageName.
+fn package_names(env: &mut JNIEnv, slice: &JObject) -> Result<Vec<String>, String> {
     let list = env
-        .call_method(&slice, "getList", "()Ljava/util/List;", &[])
+        .call_method(slice, "getList", "()Ljava/util/List;", &[])
         .and_then(|v| v.l())
         .map_err(|e| format!("getList: {e}"))?;
     let size = env
