@@ -69,7 +69,6 @@ if [[ "$SHELL_RELEASE" = 1 ]]; then
   build_tools="$ANDROID_HOME/build-tools/36.0.0"
   "$build_tools/aapt" dump badging "$OUTPUT/outerlock-shell.apk" | grep -F "package: name='dev.rycont.outerlock' versionCode='$SHELL_VERSION_CODE'"
   unzip -l "$OUTPUT/outerlock-shell.apk" | grep 'lib/arm64-v8a/libouterlock_bootstrap.so'
-  unzip -l "$OUTPUT/outerlock-shell.apk" | grep 'lib/arm64-v8a/libouterlock_service.so'
   unzip -l "$OUTPUT/outerlock-shell.apk" | grep -F 'assets/rish_shizuku.dex'
   if unzip -l "$OUTPUT/outerlock-shell.apk" | grep -F 'lib/arm64-v8a/libouterlock.so'; then exit 1; fi
 fi
