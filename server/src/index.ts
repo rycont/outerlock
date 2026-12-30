@@ -2,6 +2,7 @@ import { serveApi } from './api.ts'
 import { isOwner } from './auth.ts'
 import { releases } from './releases.ts'
 import { ASSETLINKS } from './assetlinks.ts'
+import { serveMcp } from './mcp.ts'
 import {
     authenticationOptions,
     authenticationVerify,
@@ -29,6 +30,7 @@ export default {
                 },
             })
         }
+        if (url.pathname === '/mcp') return serveMcp(request, env, ctx)
         if (url.pathname.startsWith('/auth/passkeys')) {
             if (url.pathname === '/auth/passkeys' && request.method === 'GET')
                 return new Response(page(), {

@@ -13,6 +13,7 @@ export interface Env {
     PASSKEY_ORIGIN: string
     ENROL_SECRET?: string
     NEXTDNS_API_KEY?: string
+    NEXTDNS_API_BASE?: string
     FCM_SERVICE_ACCOUNT?: string
     EMAIL?: SendEmail
 }

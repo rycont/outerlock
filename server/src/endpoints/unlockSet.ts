@@ -5,6 +5,7 @@ import { db } from '../db.ts'
 import { close, current } from '../state.ts'
 import { sessions } from '../schema.ts'
 import { notify } from '../push.ts'
+import { sync } from '../nextdns.ts'
 
 /**
  * POST /unlock {until, rate}: open until `until`, or close now by asking for an
@@ -31,6 +32,7 @@ export const unlockSet = base
         if (input.until <= now) {
             if (open) await close(store, open, now)
             context.ctx.waitUntil(notify(context.env, context.ctx))
+            context.ctx.waitUntil(sync(context.env))
             return { locked: true, relockAt: null }
         }
         if (open) await close(store, open, now)
@@ -45,5 +47,6 @@ export const unlockSet = base
             wildcard: 1,
         })
         context.ctx.waitUntil(notify(context.env, context.ctx))
+        context.ctx.waitUntil(sync(context.env))
         return { locked: false, relockAt: input.until }
     })

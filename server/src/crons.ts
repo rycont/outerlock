@@ -4,6 +4,7 @@ import { db, type Env } from './db.ts'
 import { ledger, sessions } from './schema.ts'
 import { current, close } from './state.ts'
 import { notify } from './push.ts'
+import { sync } from './nextdns.ts'
 
 export async function minute(env: Env, ctx: ExecutionContext) {
     const store = db(env)
@@ -17,7 +18,10 @@ export async function minute(env: Env, ctx: ExecutionContext) {
         const open = await current(store, row.startsAt + 1)
         if (open) await close(store, open, row.endsAt)
     }
-    if (expired.length) ctx.waitUntil(notify(env, ctx))
+    if (expired.length) {
+        ctx.waitUntil(notify(env, ctx))
+        ctx.waitUntil(sync(env))
+    }
 }
 
 /** 12:00 KST: everything opens until 12:20 KST, when the minute cron closes it. */
@@ -36,6 +40,7 @@ export async function noon(env: Env, ctx: ExecutionContext) {
         wildcard: 1,
     })
     ctx.waitUntil(notify(env, ctx))
+    ctx.waitUntil(sync(env))
 }
 
 /** 00:00 KST: the balance loses 10%, booked as one entry. */
