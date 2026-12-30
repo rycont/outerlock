@@ -211,7 +211,7 @@ fn apply_without_dump(
                 }
             }
             if !refused.is_empty() {
-                crate::android::alog!("apply: suspend refused for {}", refused.join(","));
+                crate::alog!("apply: suspend refused for {}", refused.join(","));
             }
         }
     }
@@ -343,12 +343,12 @@ pub fn apply(dex: &str, desired: &BTreeSet<String>) -> Result<Option<&'static st
         .cloned()
         .collect();
     if kept.len() != wanted {
-        crate::android::alog!(
+        crate::alog!(
             "apply: {} of {wanted} wanted apps are installed here",
             kept.len()
         );
     }
-    crate::android::alog!(
+    crate::alog!(
         "apply: dump lines={} packages={} installed={} user={user}",
         dump.lines().count(),
         dump.matches("Package [").count(),
@@ -357,7 +357,7 @@ pub fn apply(dex: &str, desired: &BTreeSet<String>) -> Result<Option<&'static st
     if kept.is_empty() && wanted != 0 {
         // The dump read went wrong, not the device: apply the server's list as it
         // stands rather than quietly doing nothing.
-        crate::android::alog!("apply: the installed filter matched nothing; using the wanted list as it is");
+        crate::alog!("apply: the installed filter matched nothing; using the wanted list as it is");
         kept = desired.clone();
     }
     let desired = kept;
@@ -380,7 +380,7 @@ pub fn apply(dex: &str, desired: &BTreeSet<String>) -> Result<Option<&'static st
                 }
             }
             if !refused.is_empty() {
-                crate::android::alog!("apply: suspend refused for {}", refused.join(","));
+                crate::alog!("apply: suspend refused for {}", refused.join(","));
             }
         }
     }
@@ -404,7 +404,7 @@ pub fn apply(dex: &str, desired: &BTreeSet<String>) -> Result<Option<&'static st
     // 확인하고, 어긋나면 어느 패키지인지 남긴다.
     match unapplied(dex, user, &suspend, &unsuspend) {
         Ok(refused) if !refused.is_empty() => {
-            crate::android::alog!("apply: device still disagrees for {}", refused.join(","));
+            crate::alog!("apply: device still disagrees for {}", refused.join(","));
             return Err(APPLY_FAILED.to_string());
         }
         Ok(_) => (),

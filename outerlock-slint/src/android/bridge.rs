@@ -139,12 +139,12 @@ impl Platform for Phone {
         });
     }
     fn apply_phone_policy(&self, packages: &BTreeSet<String>) -> Result<Option<&'static str>, String> {
-        crate::android::alog!("apply: {} packages wanted", packages.len());
+        crate::alog!("apply: {} packages wanted", packages.len());
         // 셸 서비스가 붙어 있으면 IPackageManager로 직접 맞춘다. 붙지 않았거나 실패하면
         // 아래 rish 경로가 그대로 맡는다(그 경로가 없어지기 전까지는 항상 남는 폴백).
         match self.apply_via_service(packages) {
             Some(applied) => {
-                crate::android::alog!(
+                crate::alog!(
                     "apply: service path -> {}",
                     match &applied {
                         Ok(None) => "applied and confirmed".to_string(),
@@ -154,7 +154,7 @@ impl Platform for Phone {
                 );
                 return applied;
             }
-            None => crate::android::alog!("apply: service path unavailable, using rish"),
+            None => crate::alog!("apply: service path unavailable, using rish"),
         }
         let dex = self
             .text("rishDexPath")
@@ -162,7 +162,7 @@ impl Platform for Phone {
         let result = crate::android::shizuku::rish::apply(&dex, packages);
         // A path that only says "I ran" is not an apply. The rish path re-reads the
         // device and reports what it found, and so does this line.
-        crate::android::alog!(
+        crate::alog!(
             "apply: rish path -> {}",
             match &result {
                 Ok(None) => "applied and confirmed".to_string(),
@@ -284,7 +284,7 @@ pub extern "system" fn Java_dev_rycont_outerlock_OuterlockJobs_runNative(
         let phone = Phone::from_java(&mut env, &services)?;
         crate::controller::phone_background(&phone, work)
     }));
-    crate::android::alog!("work {} -> {:?}", work, result.as_ref().map(|r| r.is_ok()));
+    crate::alog!("work {} -> {:?}", work, result.as_ref().map(|r| r.is_ok()));
     if matches!(result, Ok(Ok(()))) {
         JNI_TRUE
     } else {
@@ -349,7 +349,7 @@ impl Phone {
             crate::lock_plan::plan(packages, &suspended, own.as_deref());
         suspend.retain(|name| installed.contains(name));
         unsuspend.retain(|name| installed.contains(name));
-        crate::android::alog!(
+        crate::alog!(
             "apply: service state asked={} installed={} suspended={}",
             state.packages.len(),
             installed.len(),
