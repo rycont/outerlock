@@ -424,9 +424,6 @@ impl Controller {
     fn sync_lock(&mut self) {
         // 적용 잠금이 중독됐다고 영원히 아무것도 하지 않으면 그 사실조차 보이지 않는다.
         // 이전 스레드가 패닉한 뒤에도 다시 시도한다.
-        let _policy_guard = POLICY_APPLY
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if self.platform.is_phone() && !self.platform.owner_paired() {
             return;
         }
@@ -444,6 +441,11 @@ impl Controller {
                 return;
             }
         };
+        // The lock covers the device apply only. Holding it across the network
+        // read above froze the window whenever the background thread held it.
+        let _policy_guard = POLICY_APPLY
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if self.platform.is_phone() {
             if let Err(reason) = self.platform.reconcile_phone(&state) {
                 self.view.status = format!("{} · {}", APPLY_ERROR, reason);

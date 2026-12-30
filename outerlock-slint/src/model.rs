@@ -132,21 +132,31 @@ impl LockState {
         let mut cli = Vec::new();
         let mut rules = Vec::new();
         for e in rows {
-            if !safe_text(&e.name)
-                || !e.groups.iter().all(|group| safe_text(group))
-                || !seen.insert((e.kind, e.name.clone()))
-            {
+            // One entry the device cannot enforce must not throw away the whole
+            // catalog: a display label in the android list used to fail the parse
+            // and leave the phone with no lock state at all.
+            if !safe_text(&e.name) || !e.groups.iter().all(|group| safe_text(group)) {
                 return None;
+            }
+            let key = (e.kind, e.name.clone());
+            if seen.contains(&key) {
+                continue;
             }
             match e.kind {
                 Kind::Android => {
-                    if !package_name(&e.name) || packages.len() >= 2048 {
+                    if !package_name(&e.name) {
+                        continue;
+                    }
+                    if packages.len() >= 2048 {
                         return None;
                     }
                     packages.insert(e.name);
                 }
                 Kind::Cli => {
-                    if !cli_name(&e.name) || cli.len() >= 256 {
+                    if !cli_name(&e.name) {
+                        continue;
+                    }
+                    if cli.len() >= 256 {
                         return None;
                     }
                     cli.push(e.name);
@@ -159,13 +169,18 @@ impl LockState {
                     if legacy_import(&e.name) {
                         continue;
                     }
-                    if !network_rule(&e.name) || rules.len() >= 512 {
+                    if !network_rule(&e.name) {
+                        continue;
+                    }
+                    if rules.len() >= 512 {
                         return None;
                     }
                     rules.push(e.name);
                 }
                 Kind::Dns => {}
             }
+            // Only an entry the device can actually enforce counts as locked.
+            seen.insert(key);
         }
         Some(Self {
             locked: !seen.is_empty(),
@@ -363,10 +378,25 @@ mod tests {
                 .unwrap()
                 .locked
         );
+        // An android entry that is not a package name cannot be enforced, so it
+        // is skipped: one bad row must not cost the device its whole catalog.
         assert!(
-            LockState::decode(r#"[{"name":"a.b; exit","kind":"android","groups":[]}]"#).is_none()
+            !LockState::decode(r#"[{"name":"a.b; exit","kind":"android","groups":[]}]"#)
+                .unwrap()
+                .locked
         );
-        assert!(LockState::decode(r#"[{"name":"a.b","kind":"android","groups":[]},{"name":"a.b","kind":"android","groups":[]}]"#).is_none());
+        assert!(
+            LockState::decode(r#"[{"name":"com.example.reader","kind":"android","groups":[]}]"#)
+                .unwrap()
+                .packages
+                .contains("com.example.reader")
+        );
+        // A repeated row is the same target twice, not a reason to drop the rest.
+        let repeated = LockState::decode(
+            r#"[{"name":"a.b","kind":"android","groups":[]},{"name":"a.b","kind":"android","groups":[]}]"#,
+        )
+        .unwrap();
+        assert_eq!(repeated.packages.len(), 1);
     }
     #[test]
     fn locked_state_keeps_the_final_cli_and_network_decisions() {
