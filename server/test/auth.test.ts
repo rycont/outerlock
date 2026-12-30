@@ -1,0 +1,118 @@
+import { call } from '@orpc/server'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { router } from '../src/api.ts'
+import { d1 } from './d1.ts'
+
+const ORIGIN = 'https://outerlock.rycont.workers.dev'
+const token = 'T'.repeat(43)
+
+let env: any
+let database: import('node:sqlite').DatabaseSync
+
+const context = (init: { method?: string; headers?: Record<string, string>; url?: string } = {}) => ({
+    env,
+    ctx: { waitUntil: () => {} } as any,
+    request: new Request(init.url ?? `${ORIGIN}/unlock`, {
+        method: init.method ?? 'GET',
+        headers: init.headers,
+    }),
+})
+
+const code = async (run: () => Promise<unknown>) => {
+    try {
+        await run()
+        return 'ok'
+    } catch (error: any) {
+        return error.code
+    }
+}
+
+beforeAll(() => {
+    const made = d1()
+    database = made.database
+    env = { AUTHORITY: made.db, PASSKEY_ORIGIN: ORIGIN }
+    database.exec(`
+CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL, groups TEXT NOT NULL) STRICT;
+CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
+ closed_at INTEGER, rate_num INTEGER NOT NULL, rate_den INTEGER NOT NULL, wildcard INTEGER NOT NULL) STRICT;
+CREATE TABLE session_targets (session_id TEXT NOT NULL, entity_name TEXT NOT NULL, PRIMARY KEY(session_id, entity_name)) STRICT;
+CREATE TABLE ledger (id TEXT PRIMARY KEY, at INTEGER NOT NULL, delta_seconds INTEGER NOT NULL,
+ kind TEXT NOT NULL, reason TEXT NOT NULL) STRICT;
+CREATE TABLE devices (id TEXT PRIMARY KEY, platform TEXT NOT NULL, token TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT;
+CREATE TABLE feature_state (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT;
+CREATE TABLE passkey_credentials (id TEXT PRIMARY KEY, public_key TEXT NOT NULL, counter INTEGER NOT NULL, created_at INTEGER NOT NULL) STRICT;
+CREATE TABLE passkey_challenges (challenge TEXT PRIMARY KEY, kind TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
+CREATE TABLE passkey_enrolments (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
+CREATE TABLE passkey_sessions (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
+`)
+    database
+        .prepare('INSERT INTO passkey_sessions VALUES (?, ?)')
+        .run(token, Date.now() + 60_000)
+})
+
+describe('who may call an owner endpoint', () => {
+    it('refuses a write with no credential and no origin', async () => {
+        expect(
+            await code(() =>
+                call(router.unlockSet, { until: 0 }, {
+                    context: context({ method: 'POST' }),
+                }),
+            ),
+        ).toBe('FORBIDDEN')
+    })
+
+    it('refuses a cookie write from another origin', async () => {
+        expect(
+            await code(() =>
+                call(router.unlockSet, { until: 0 }, {
+                    context: context({
+                        method: 'POST',
+                        headers: {
+                            cookie: `__Host-outerlock-session=${token}`,
+                            origin: 'https://example.invalid',
+                        },
+                    }),
+                }),
+            ),
+        ).toBe('FORBIDDEN')
+    })
+
+    it('answers unauthorized for an unknown or expired token', async () => {
+        expect(
+            await code(() =>
+                call(router.unlock, undefined, {
+                    context: context({
+                        headers: { authorization: `Bearer ${'X'.repeat(43)}` },
+                    }),
+                }),
+            ),
+        ).toBe('UNAUTHORIZED')
+    })
+
+    it('answers not found off the passkey origin', async () => {
+        expect(
+            await code(() =>
+                call(router.unlock, undefined, {
+                    context: context({
+                        url: 'https://elsewhere.invalid/unlock',
+                        headers: { authorization: `Bearer ${token}` },
+                    }),
+                }),
+            ),
+        ).toBe('NOT_FOUND')
+    })
+
+    it('lets a live session through', async () => {
+        const view = await call(router.unlock, undefined, {
+            context: context({ headers: { authorization: `Bearer ${token}` } }),
+        })
+        expect(view.locked).toBe(true)
+    })
+
+    it('lets a verified mail sender through without a session', async () => {
+        const view = await call(router.unlock, undefined, {
+            context: { ...context(), mail: true },
+        })
+        expect(view.locked).toBe(true)
+    })
+})
