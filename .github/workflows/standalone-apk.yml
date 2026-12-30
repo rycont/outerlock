@@ -1,4 +1,4 @@
-name: Outerlock Slint standalone APK
+name: Outerlock standalone APK
 # Builds a signed APK with the runtime bundled inside it, for installing without
 # the R2 release slots. Not a substitute for the shell release: this artifact has
 # no hot-update path.
@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: outerlock-slint-standalone
+  group: outerlock-standalone-apk
   cancel-in-progress: false
 jobs:
   standalone:
@@ -22,7 +22,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: outerlock-slint
+        working-directory: app
     env:
       SHELL_VERSION_CODE: ${{ inputs.shell-version-code }}
       ANDROID_CERT_SHA256: ${{ vars.OUTERLOCK_ANDROID_CERT_SHA256 }}
@@ -93,7 +93,7 @@ jobs:
       - name: Save the signed APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: outerlock-slint-standalone
+          name: outerlock-standalone-apk
           path: ${{ runner.temp }}/outerlock-standalone/publish/
           if-no-files-found: error
           retention-days: 7

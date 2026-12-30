@@ -26,7 +26,7 @@ jobs:
           java-version: |
             17
             21
-      - run: bash ci/client-build release
+      - run: bash tooling/client-build release
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: outerlock-unsigned-inputs
@@ -51,14 +51,14 @@ jobs:
       - name: Confirm reviewed SHA is still current main
         env:
           CHECKOUT_READ_TOKEN: ${{ github.token }}
-        run: bash ci/current-main
+        run: bash tooling/current-main
       - env:
           RELEASE_ENABLED: ${{ vars.OUTERLOCK_RELEASE_ENABLED }}
           ANDROID_SIGNER_SHA256: ${{ vars.OUTERLOCK_ANDROID_SIGNER_SHA256 }}
           ANDROID_KEYSTORE_B64: ${{ secrets.OUTERLOCK_ANDROID_KEYSTORE_B64 }}
           ANDROID_STORE_PASSWORD: ${{ secrets.OUTERLOCK_ANDROID_STORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.OUTERLOCK_ANDROID_KEY_PASSWORD }}
-        run: bash ci/android-sign
+        run: bash tooling/android-sign
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: outerlock-verified-clients

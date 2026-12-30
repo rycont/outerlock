@@ -15,7 +15,7 @@ On numbered releases, `flatpak run dev.rycont.Outerlock --version` shows the sam
 
 ### Moving an existing tar installation
 
-The old app does not convert itself to Flatpak. When the legacy listing is retired it simply stops finding new tar updates. Install Flatpak first, keep a backup of the previous app and its settings, and use a normal locked period to move over. Before starting Flatpak, exit or stop the old app so two instances do not write rules at the same time. Do not permanently disable the old service, remove its files, or change an existing system loader entry until you verify the Flatpak is signed in where needed, publishes fresh policy, and the host readers actually use it. Verify browser and host blocking and login startup. If a check fails, close Flatpak and restore the old service and its existing configuration. Do not add a second loader entry. See host integration below before switching any registered host hook. The existing tar listing and download stay available during migration. Once the switch is verified, `ci/client-manifest.py --retire-legacy-desktop` can omit the old listing from the next authorized Android manifest update. It does not delete an old download.
+The old app does not convert itself to Flatpak. When the legacy listing is retired it simply stops finding new tar updates. Install Flatpak first, keep a backup of the previous app and its settings, and use a normal locked period to move over. Before starting Flatpak, exit or stop the old app so two instances do not write rules at the same time. Do not permanently disable the old service, remove its files, or change an existing system loader entry until you verify the Flatpak is signed in where needed, publishes fresh policy, and the host readers actually use it. Verify browser and host blocking and login startup. If a check fails, close Flatpak and restore the old service and its existing configuration. Do not add a second loader entry. See host integration below before switching any registered host hook. The existing tar listing and download stay available during migration. Once the switch is verified, `tooling/client-manifest.py --retire-legacy-desktop` can omit the old listing from the next authorized Android manifest update. It does not delete an old download.
 
 ## Build and run
 
@@ -23,9 +23,9 @@ On x86_64 Linux, use JDK 21 for Gradle and the desktop image; install the Java 1
 
 ```sh
 (cd app && bash ./gradlew :shared:desktopTest :shared:createDistributable)
-bash flatpak/build-host-hook.sh "$PWD/out/host-hook" "$(git rev-parse HEAD)"
-python3 flatpak/release-metadata.py generate out/flatpak-release-metadata "$(git show -s --format=%ct HEAD)"
-flatpak-builder --user --install --force-clean build-flatpak flatpak/dev.rycont.Outerlock.yml
+bash linux/flatpak/build-host-hook.sh "$PWD/out/host-hook" "$(git rev-parse HEAD)"
+python3 linux/flatpak/release-metadata.py generate out/flatpak-release-metadata "$(git show -s --format=%ct HEAD)"
+flatpak-builder --user --install --force-clean build-flatpak linux/flatpak/dev.rycont.Outerlock.yml
 flatpak run dev.rycont.Outerlock
 ```
 
@@ -41,7 +41,7 @@ The usual host policy directory (`<policy-dir>` below) is `~/.var/app/dev.rycont
 
 - **Host preload (CLI and network):** the bundled `outerlockexec.so` uses the same existing system preload entry for both. It reads `<policy-dir>/current/outerlock.net-rules` by default for domain/program filtering in the hooked process (`getaddrinfo` and `connect`). It leaves the Firefox/Zen process tree alone: a browser enforces the page it navigates to through its extension, and filtering name resolution inside it also broke its own requests to unrelated hosts. It does not block URL paths, terminate established connections, or enforce traffic in processes where it is not loaded. Processes running the old library need to restart once to load the merged version; already-hooked processes read the current rule file on each matching call, without a restart for lock/unlock. This does not install a preload entry or require `OUTERLOCK_NET_RULES`.
 - **Zen:** Use **Zen에 확장 설치** (Install in Zen) in the Outerlock window. Outerlock checks the official manifest and the exact Mozilla-signed XPI's SHA-256 and size, then opens the digest-bound HTTPS URL with the desktop's browser chooser. Choose Zen, then select **Add** in Zen. The browser downloads the same pinned package and handles the normal installation confirmation. Outerlock does not open the chooser until you press the install button. The extension reads `/locked` directly and needs no native reader or mounts.
-- **CLI:** the app atomically publishes `outerlock.exec-deny`, the final newline-delimited executable/script names from the authoritative `/locked` response. The launch filter (`laptop/outerlockexec.c`) in the same library checks this file at program start; it does not read the browser status file or an older per-tool cache. The default path is `<policy-dir>/current/outerlock.exec-deny`. The historical `.so` reads a different format and must not be pointed at this new policy. The Flatpak contains the host library as inert data, not an enrolled host filter. It does not install or preload the library, change the laptop, or terminate already-running programs. A missing or unreadable policy cannot enforce anything.
+- **CLI:** the app atomically publishes `outerlock.exec-deny`, the final newline-delimited executable/script names from the authoritative `/locked` response. The launch filter (`linux/host-hook/outerlockexec.c`) in the same library checks this file at program start; it does not read the browser status file or an older per-tool cache. The default path is `<policy-dir>/current/outerlock.exec-deny`. The historical `.so` reads a different format and must not be pointed at this new policy. The Flatpak contains the host library as inert data, not an enrolled host filter. It does not install or preload the library, change the laptop, or terminate already-running programs. A missing or unreadable policy cannot enforce anything.
 
 ### The package does not automatically enroll the host hook
 

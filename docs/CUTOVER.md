@@ -12,7 +12,7 @@ lock working the whole way and leaves every old row readable.
   the FCM service account JSON, the mailbox that may command the lock, and the
   address the lock listens on.
 - Point a preview at the new server with the dump loaded and run the checks in
-  `ci/worker-build` against it.
+  `tooling/worker-build` against it.
 
 ## 2. Bindings
 
@@ -72,7 +72,7 @@ holds the one live session, `ledger` has the same balance as before, and
 from now on:
 
 1. Writes `cloudflare.config.ts` from the environment with
-   `ci/worker-production-config.py`, so the D1 id the migrations run against is
+   `tooling/worker-production-config.py`, so the D1 id the migrations run against is
    the one the worker is bound to. It removes the file again on exit.
 2. Asks the database whether the cutover is still pending (the old `entities`
    table present, no `legacy_entities` yet). If it is, it applies

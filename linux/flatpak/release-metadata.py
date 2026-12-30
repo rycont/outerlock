@@ -8,7 +8,7 @@ import re
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / 'outerlock-slint/src/version.rs'
+SOURCE = ROOT / 'app/src/version.rs'
 APP_ID = 'dev.rycont.Outerlock'
 
 
@@ -34,7 +34,7 @@ def main():
     version = client_version()
     if args.action == 'generate':
         date = datetime.datetime.fromtimestamp(args.source_epoch, datetime.timezone.utc).date().isoformat()
-        doc = ET.parse(ROOT / f'flatpak/{APP_ID}.metainfo.xml')
+        doc = ET.parse(ROOT / f'linux/flatpak/{APP_ID}.metainfo.xml')
         component = doc.getroot()
         if component.find('releases') is not None:
             raise SystemExit('release metadata must be generated from the common version')

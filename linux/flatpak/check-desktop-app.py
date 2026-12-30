@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = ROOT / 'outerlock-slint' / 'src'
+APP = ROOT / 'app' / 'src'
 
 def main():
     text = '\n'.join(path.read_text(encoding='utf-8') for path in APP.rglob('*.rs'))

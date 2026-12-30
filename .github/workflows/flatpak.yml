@@ -3,13 +3,13 @@ on:
   push:
     branches: [main]
     paths:
-      - laptop/**
-      - outerlock-slint/**
+      - linux/host-hook/**
+      - app/**
       # Release tooling under ci/ never reaches the Flatpak; a commit that only
       # touches it must not spend a Flatpak run.
-      - '!outerlock-slint/ci/**'
-      - flatpak/**
-      - .github/workflows/outerlock-flatpak.yml
+      - '!app/ci/**'
+      - linux/flatpak/**
+      - .github/workflows/flatpak.yml
   workflow_dispatch:
     inputs:
       expected_sha:
@@ -41,7 +41,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Require a finished desktop app
-        run: python3 flatpak/check-slint-desktop.py
+        run: python3 linux/flatpak/check-desktop-app.py
       - name: Require the exact main commit
         env:
           EXPECTED_SHA: ${{ github.event_name == 'push' && github.event.after || inputs.expected_sha }}
@@ -53,24 +53,24 @@ jobs:
       - name: Build the one host hook and test network and privilege guards
         run: |
           set -euo pipefail
-          bash flatpak/build-host-hook.sh "$PWD/out/host-hook" "$GITHUB_SHA"
-          cc -O2 -Wall -Wextra -Werror -o /tmp/outerlock-privilege-fixture laptop/test/flatpak-privilege-fixture.c
+          bash linux/flatpak/build-host-hook.sh "$PWD/out/host-hook" "$GITHUB_SHA"
+          cc -O2 -Wall -Wextra -Werror -o /tmp/outerlock-privilege-fixture linux/host-hook/test/flatpak-privilege-fixture.c
           /tmp/outerlock-privilege-fixture
-          python3 laptop/test/flatpak-network-policy.py out/host-hook/outerlockexec.so
+          python3 linux/host-hook/test/flatpak-network-policy.py out/host-hook/outerlockexec.so
       - name: Set up desktop test and AppStream tools
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends dbus-daemon appstream
-          python3 flatpak/release-metadata.py generate out/flatpak-release-metadata "$(git show -s --format=%ct HEAD)"
+          python3 linux/flatpak/release-metadata.py generate out/flatpak-release-metadata "$(git show -s --format=%ct HEAD)"
           appstreamcli validate --no-net out/flatpak-release-metadata/dev.rycont.Outerlock.metainfo.xml
-      - name: Build the Slint launcher and run its tests
+      - name: Build the desktop launcher and run its tests
         run: |
           set -euo pipefail
           rustup toolchain install 1.95 --profile minimal
           rustup override set 1.95
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends pkg-config libfontconfig1-dev
-          cd outerlock-slint
+          cd app
           cargo test --locked --all-targets
           cargo build --locked --release --manifest-path hot-update/Cargo.toml \
             --features network,linux-launcher,manifest-signer --bin outerlock-launcher
@@ -87,7 +87,7 @@ jobs:
           flatpak --user install -y --noninteractive --no-related flathub \
             org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
           flatpak-builder --user --force-clean --disable-rofiles-fuse --repo=out/flatpak-repo \
-            out/flatpak-build flatpak/dev.rycont.Outerlock.yml
+            out/flatpak-build linux/flatpak/dev.rycont.Outerlock.yml
           mkdir -p out/download
           flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             out/flatpak-repo out/download/outerlock-policy-x86_64.flatpak dev.rycont.Outerlock master
@@ -103,7 +103,7 @@ jobs:
             meta=out/flatpak-checked/files/share/appdata/dev.rycont.Outerlock.appdata.xml
           fi
           appstreamcli validate --no-net "$meta"
-          package_version=$(python3 flatpak/release-metadata.py check "$meta" \
+          package_version=$(python3 linux/flatpak/release-metadata.py check "$meta" \
             out/flatpak-checked/files/share/outerlock/release-version.txt \
             --appstream-catalog out/flatpak-checked/files/share/app-info/xmls/dev.rycont.Outerlock.xml.gz)
           test -s out/flatpak-checked/files/share/app-info/xmls/dev.rycont.Outerlock.xml.gz
@@ -118,8 +118,8 @@ jobs:
             test "$(stat -c %a "$hook/$name")" = 644
             cmp "out/host-hook/$name" "$hook/$name"
           done
-          bash laptop/test/flatpak-exec-policy.sh "$hook/outerlockexec.so"
-          python3 laptop/test/flatpak-network-policy.py "$hook/outerlockexec.so"
+          bash linux/host-hook/test/flatpak-exec-policy.sh "$hook/outerlockexec.so"
+          python3 linux/host-hook/test/flatpak-network-policy.py "$hook/outerlockexec.so"
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -188,5 +188,5 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          bash flatpak/publish-remote.sh audited-bundle/outerlock-policy-x86_64.flatpak \
+          bash linux/flatpak/publish-remote.sh audited-bundle/outerlock-policy-x86_64.flatpak \
             "$AUDITED_SHA256" "$AUDITED_OSTREE_COMMIT"

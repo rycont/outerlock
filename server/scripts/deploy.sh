@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 
 test ! -e cloudflare.config.ts
 trap 'rm -f cloudflare.config.ts' EXIT
-(cd .. && python3 ci/worker-production-config.py > server/cloudflare.config.ts)
+(cd .. && python3 tooling/worker-production-config.py > server/cloudflare.config.ts)
 
 # The cutover renames the old tables out of the way, so it has to happen around
 # the generated schema, once, and only while the old shape is still in place.

@@ -1,4 +1,4 @@
-name: Outerlock Slint release
+name: Outerlock release
 # Three stages: tests, per-platform compiles, asset deploy. Nothing else runs here.
 on:
   # A push to main builds, tests and publishes on its own. The tests are the
@@ -6,8 +6,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'outerlock-slint/**'
-      - '.github/workflows/outerlock-slint-runtime-release.yml'
+      - 'app/**'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
     inputs:
       runtime-sequence:
@@ -38,7 +38,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: outerlock-slint-production-release
+  group: outerlock-production-release
   cancel-in-progress: false
 jobs:
   changes:
@@ -69,9 +69,9 @@ jobs:
           # provably one platform's own.
           linux=1; android=1
           if [ -z "$changed" ]; then linux=1; android=1
-          elif ! printf '%s\n' "$changed" | grep -Eq '^(outerlock-slint/(src|ui)/|outerlock-slint/(Cargo\.toml|Cargo\.lock|build\.rs)$|outerlock-slint/(ci|hot-update)/|\.github/workflows/)'; then
-            if printf '%s\n' "$changed" | grep -Eq '^outerlock-slint/android/' && ! printf '%s\n' "$changed" | grep -Eq '^outerlock-slint/desktop/'; then linux=0; fi
-            if printf '%s\n' "$changed" | grep -Eq '^outerlock-slint/desktop/' && ! printf '%s\n' "$changed" | grep -Eq '^outerlock-slint/android/'; then android=0; fi
+          elif ! printf '%s\n' "$changed" | grep -Eq '^(app/(src|ui)/|app/(Cargo\.toml|Cargo\.lock|build\.rs)$|app/(ci|hot-update)/|\.github/workflows/)'; then
+            if printf '%s\n' "$changed" | grep -Eq '^app/android/' && ! printf '%s\n' "$changed" | grep -Eq '^app/desktop/'; then linux=0; fi
+            if printf '%s\n' "$changed" | grep -Eq '^app/desktop/' && ! printf '%s\n' "$changed" | grep -Eq '^app/android/'; then android=0; fi
           fi
           printf 'linux=%s\nandroid=%s\n' "$linux" "$android" >>"$GITHUB_OUTPUT"
       # A push carries no inputs, so the run reads the published sequence and
@@ -147,8 +147,8 @@ jobs:
           PY
           )
           if [ "$since" -le 0 ] || git log --since="@$since" --name-only --pretty=format: -- \
-              outerlock-slint/android outerlock-slint/hot-update outerlock-slint/ci \
-              outerlock-slint/Cargo.toml outerlock-slint/Cargo.lock outerlock-slint/build.rs |
+              app/android app/hot-update app/ci \
+              app/Cargo.toml app/Cargo.lock app/build.rs |
               grep -q .; then
             printf 'shell=1\n' >>"$GITHUB_OUTPUT"
           else
@@ -171,7 +171,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: outerlock-slint
+        working-directory: app
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
@@ -187,11 +187,11 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             ~/.rustup/toolchains
-            outerlock-slint/target
-            outerlock-slint/hot-update/target
-          key: ${{ runner.os }}-cargo-linux-tests-${{ hashFiles('outerlock-slint/Cargo.lock', 'outerlock-slint/hot-update/Cargo.lock') }}
+            app/target
+            app/hot-update/target
+          key: ${{ runner.os }}-cargo-linux-tests-${{ hashFiles('app/Cargo.lock', 'app/hot-update/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-linux-tests-${{ hashFiles('outerlock-slint/Cargo.lock', 'outerlock-slint/hot-update/Cargo.lock') }}-
+            ${{ runner.os }}-cargo-linux-tests-${{ hashFiles('app/Cargo.lock', 'app/hot-update/Cargo.lock') }}-
             ${{ runner.os }}-cargo-linux-
       - name: Compile cache
         uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad
@@ -224,7 +224,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: outerlock-slint
+        working-directory: app
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
@@ -240,14 +240,14 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             ~/.rustup/toolchains
-            outerlock-slint/target
-            outerlock-slint/hot-update/target
+            app/target
+            app/hot-update/target
           # One entry per lock file. A key that changes on every commit saves the
           # whole target directory again on each run; the dependencies do not
           # change between commits, so the entry is kept and reused.
-          key: ${{ runner.os }}-cargo-linux-${{ hashFiles('outerlock-slint/Cargo.lock', 'outerlock-slint/hot-update/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-linux-${{ hashFiles('app/Cargo.lock', 'app/hot-update/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-linux-${{ hashFiles('outerlock-slint/Cargo.lock', 'outerlock-slint/hot-update/Cargo.lock') }}-
+            ${{ runner.os }}-cargo-linux-${{ hashFiles('app/Cargo.lock', 'app/hot-update/Cargo.lock') }}-
             ${{ runner.os }}-cargo-linux-
       - name: Decide whether this release carries the shell
         id: shell
@@ -282,7 +282,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: outerlock-linux-artifacts
-          path: outerlock-slint/out/linux
+          path: app/out/linux
           if-no-files-found: error
           retention-days: 7
     outputs:
@@ -306,7 +306,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: outerlock-slint
+        working-directory: app
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
@@ -321,11 +321,11 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             ~/.rustup/toolchains
-            outerlock-slint/target
-            outerlock-slint/hot-update/target
-          key: ${{ runner.os }}-cargo-android-${{ hashFiles('outerlock-slint/Cargo.lock', 'outerlock-slint/hot-update/Cargo.lock') }}
+            app/target
+            app/hot-update/target
+          key: ${{ runner.os }}-cargo-android-${{ hashFiles('app/Cargo.lock', 'app/hot-update/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-android-${{ hashFiles('outerlock-slint/Cargo.lock', 'outerlock-slint/hot-update/Cargo.lock') }}-
+            ${{ runner.os }}-cargo-android-${{ hashFiles('app/Cargo.lock', 'app/hot-update/Cargo.lock') }}-
             ${{ runner.os }}-cargo-android-
       - name: Compile cache
         uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad
@@ -352,7 +352,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: outerlock-android-artifacts
-          path: outerlock-slint/out/android
+          path: app/out/android
           if-no-files-found: error
           retention-days: 7
 
@@ -373,7 +373,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: outerlock-slint
+        working-directory: app
     env:
       RUNTIME_SEQUENCE: ${{ inputs.runtime-sequence || needs.changes.outputs.sequence }}
       SHELL_VERSION_CODE: ${{ inputs.shell-version-code || needs.changes.outputs.shell-version-code }}
@@ -386,7 +386,7 @@ jobs:
       - name: Download both build outputs
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          path: outerlock-slint/out/downloaded
+          path: app/out/downloaded
           pattern: outerlock-*-artifacts
           merge-multiple: true
       # The Android tools always run: signing needs OUTERLOCK_GRADLE whether or
@@ -434,7 +434,7 @@ jobs:
       - name: Save signed deliverables
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: outerlock-slint-signed-release
+          name: outerlock-signed-release
           path: ${{ runner.temp }}/outerlock-release/publish/
           if-no-files-found: error
           retention-days: 7
@@ -475,7 +475,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: outerlock-slint
+        working-directory: app
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
@@ -483,7 +483,7 @@ jobs:
       - if: inputs.publish-run-id == ''
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: outerlock-slint-signed-release
+          name: outerlock-signed-release
           path: ${{ runner.temp }}/outerlock-release/publish
       - if: inputs.publish-run-id != ''
         name: Download the signed artifact of the named run
@@ -493,7 +493,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$RUN_ID" in (*[!0-9]*|'') echo "publish-run-id must be a run number" >&2; exit 1 ;; esac
-          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name outerlock-slint-signed-release --dir "$RUNNER_TEMP/outerlock-release/publish"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name outerlock-signed-release --dir "$RUNNER_TEMP/outerlock-release/publish"
           test -d "$RUNNER_TEMP/outerlock-release/publish/android-runtime"
       - name: Set up Node.js for the Cloudflare CLI
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e

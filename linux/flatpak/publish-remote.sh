@@ -59,7 +59,7 @@ if x.get('status') not in ('ahead','identical') or not isinstance(fs,list) or le
     raise SystemExit('Cannot verify release is current')
 for f in fs:
     for name in (f.get('filename',''), f.get('previous_filename','')):
-        if name.startswith(('app/','flatpak/','laptop/')) or name=='.github/workflows/outerlock-flatpak.yml':
+        if name.startswith(('app/','linux/flatpak/','linux/host-hook/')) or name=='.github/workflows/flatpak.yml':
             raise SystemExit('A newer release-relevant main commit superseded this build')
 PY
 }

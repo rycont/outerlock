@@ -10,7 +10,7 @@ ln -s gen1 "$root/current"
 if [[ $# -eq 1 ]]; then
   cp -- "$1" "$work/outerlockexec.so"
 elif [[ $# -eq 0 ]]; then
-  cc -O2 -Wall -Wextra -Werror -fPIC -shared -o "$work/outerlockexec.so" "$repo/laptop/outerlockexec.c"
+  cc -O2 -Wall -Wextra -Werror -fPIC -shared -o "$work/outerlockexec.so" "$repo/linux/host-hook/outerlockexec.c"
 else
   printf '%s\n' 'usage: flatpak-exec-policy.sh [built-hook.so]' >&2
   exit 2

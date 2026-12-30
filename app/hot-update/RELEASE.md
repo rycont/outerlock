@@ -12,7 +12,7 @@ R36 is the separate authentication baseline. The update shell does not change ow
 
 ## Paths and release staging
 
-Install this source in `outerlock-slint/` of the existing repository and the two `.github/workflows/` files at repo root. They do not touch the legacy `/releases/manifest` catalog. The existing Worker serves the following new R2 namespaces without routing changes:
+Install this source in `app/` of the existing repository and the two `.github/workflows/` files at repo root. They do not touch the legacy `/releases/manifest` catalog. The existing Worker serves the following new R2 namespaces without routing changes:
 
 | Namespace | Signed current pointer | Immutable payload suffix |
 | --- | --- | --- |

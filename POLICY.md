@@ -28,7 +28,7 @@
 
 ## 구성과 배포
 
-`server/cloudflare.config.template.ts`가 배포 구성의 템플릿입니다. 운영 리소스 ID와 비밀값은 Git에 넣지 않고, 배포 환경에서 `ci/worker-production-config.py`로 `cloudflare.config.ts`를 만듭니다. 배포 토큰에는 Workers Scripts:Edit과 D1:Edit이 필요합니다.
+`server/cloudflare.config.template.ts`가 배포 구성의 템플릿입니다. 운영 리소스 ID와 비밀값은 Git에 넣지 않고, 배포 환경에서 `tooling/worker-production-config.py`로 `cloudflare.config.ts`를 만듭니다. 배포 토큰에는 Workers Scripts:Edit과 D1:Edit이 필요합니다.
 
 구형 단일 KV/Relay Worker와 매니페스트 스테이징 Worker, 두 구현을 설명하던 정책 문서는 [삭제 전 Git 커밋](https://github.com/rycont/outerlock/commit/1c9aefae0b3d7d28f3c37d8df6cabd0c3c93ac39)에 남아 있습니다. 그 문서의 경로, 저장 구조, 배포 단계는 현재 운영 지침이 아닙니다.
 

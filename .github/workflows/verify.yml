@@ -21,4 +21,4 @@ jobs:
           node-version: '22.24.0'
       - run: node --version && npm --version
       - name: Build the server with fixture bindings; run checks and tests
-        run: bash ci/worker-build workers-fixture
+        run: bash tooling/worker-build workers-fixture
