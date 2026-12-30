@@ -74,7 +74,9 @@ has wireless adb), then enrols.
 The desktop takes the Flatpak publish from the same push and updates with
 `flatpak update` on xflip — but only if xflip runs the Flatpak build. If it
 still runs the Compose JAR, move it to the Flatpak first: nothing else keeps
-the PC lock alive.
+the PC lock alive. xflip is not reachable right now, so this is a
+**post-cutover step**: the machine picks up the new build the next time it is
+on. It does not block the cutover.
 
 After the first successful session the app posts its FCM token to `/device`.
 Until that happens the server has no device to push to, so check `/device` rows
