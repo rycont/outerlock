@@ -243,6 +243,51 @@ impl Api {
     pub fn unlock_view(&self, token: &AccessToken) -> Result<UnlockView, Error> {
         self.get("/unlock", token)
     }
+    /// 이 기기를 푸시 대상으로 등록한다. 서버는 같은 토큰을 한 행으로 합친다.
+    pub fn register_device(&self, token: &AccessToken, fcm_token: &str) -> Result<String, Error> {
+        self.register_device_at(&format!("{}/device", self.1), token, fcm_token)
+    }
+    fn register_device_at(
+        &self,
+        url: &str,
+        token: &AccessToken,
+        fcm_token: &str,
+    ) -> Result<String, Error> {
+        #[derive(Deserialize)]
+        struct Reply {
+            id: String,
+        }
+        if !(16..=4096).contains(&fcm_token.len()) {
+            return Err(Error::Malformed);
+        }
+        let platform = if cfg!(target_os = "android") {
+            "android"
+        } else {
+            "linux"
+        };
+        let header = Zeroizing::new(format!("Bearer {}", token.raw.as_str()));
+        let mut response = self
+            .0
+            .post(url)
+            .header("accept", "application/json")
+            .header("authorization", header.as_str())
+            .header("cache-control", "no-cache")
+            .send_json(json!({"platform": platform, "fcmToken": fcm_token}))
+            .map_err(|_| Error::Network)?;
+        let status = response.status().as_u16();
+        let raw = response
+            .body_mut()
+            .with_config()
+            .limit(4096)
+            .read_to_string()
+            .map_err(|_| Error::Network)?;
+        if status != 200 {
+            return Err(Error::Http(status));
+        }
+        serde_json::from_str::<Reply>(&raw)
+            .map(|reply| reply.id)
+            .map_err(|_| Error::Malformed)
+    }
     /// 기능 상태는 이름 하나로 읽는다. 지금은 social-mode 하나다.
     pub fn feature_state(&self, token: &AccessToken, name: &str) -> Result<bool, Error> {
         #[derive(Deserialize)]
@@ -520,6 +565,35 @@ mod lock_tests {
         let api = Api::with_timeout(Duration::from_secs(2));
         assert!(matches!(
             api.lock_now_at(&format!("{url}/unlock"), &token()),
+            Err(Error::Malformed)
+        ));
+    }
+
+    #[test]
+    fn registering_a_device_posts_the_platform_and_the_token() {
+        let (url, requests) = once("200 OK", r#"{"id":"dev_1"}"#);
+        let api = Api::with_timeout(Duration::from_secs(2));
+        let id = api
+            .register_device_at(&format!("{url}/device"), &token(), "fcm-token-0123456789")
+            .unwrap();
+        assert_eq!(id, "dev_1");
+        let (line, headers, body) = requests.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(line, "POST /device HTTP/1.1");
+        assert_eq!(
+            headers.get("authorization").map(String::as_str),
+            Some("Bearer test-owner")
+        );
+        let sent: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(sent["fcmToken"], "fcm-token-0123456789");
+        assert!(sent["platform"] == "android" || sent["platform"] == "linux");
+    }
+
+    #[test]
+    fn registering_a_device_refuses_a_token_the_server_would_reject() {
+        let (url, _requests) = once("200 OK", r#"{"id":"dev_1"}"#);
+        let api = Api::with_timeout(Duration::from_secs(2));
+        assert!(matches!(
+            api.register_device_at(&format!("{url}/device"), &token(), "short"),
             Err(Error::Malformed)
         ));
     }
