@@ -94,7 +94,7 @@ test('FCM HTTP v1 uses only the approved data, classifies refusals, and backs of
     ];
     const send = await makeFcmSender(env, async (url, init) => { requests.push({ url, init }); return responses.shift() });
     assert.deepEqual(await send("HIGH"), { result: "sent", status: 200 });
-    assert.equal(await send('NORMAL'), 'rejected');
+    assert.equal((await send("NORMAL")).result, "rejected");
     assert.deepEqual(await send('NORMAL'), { retryAfterMs: 70000 });
     assert.deepEqual(await send('NORMAL'), { retryAfterMs: 7000 });
     assert.equal(requests[0].url, 'https://oauth2.googleapis.com/token');
