@@ -54,8 +54,13 @@ dependencies {
 def rustLib = providers.gradleProperty('outerlockNativeLib')
 def rishDex = providers.gradleProperty('outerlockRishDex')
 def stageNative = tasks.register('stageOuterlockNative', Sync) {
-    if (useRuntimeShell) from(file(runtimeBootstrap.get())) { rename { 'libouterlock_bootstrap.so' } }
-    else if (rustLib.isPresent()) from(file(rustLib.get())) { rename { 'libouterlock.so' } }
+    if (useRuntimeShell) {
+        // Two names, one library: the app loads libouterlock_bootstrap.so, and the
+        // Shizuku shell process (uid 2000) cannot open the app's private runtime
+        // slot, so it loads the same code as libouterlock_service.so.
+        from(file(runtimeBootstrap.get())) { rename { 'libouterlock_bootstrap.so' } }
+        from(file(runtimeBootstrap.get())) { rename { 'libouterlock_service.so' } }
+    } else if (rustLib.isPresent()) from(file(rustLib.get())) { rename { 'libouterlock.so' } }
     into(layout.buildDirectory.dir(jniStage + "/" + runtimeAbi))
 }
 def stageRish = tasks.register('stageOuterlockRish', Sync) {
