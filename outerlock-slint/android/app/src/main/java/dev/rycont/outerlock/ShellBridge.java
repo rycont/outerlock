@@ -11,9 +11,12 @@ import rikka.shizuku.Shizuku;
 public final class ShellBridge {
     private static final Object LOCK = new Object();
     private static final long BIND_WAIT_MS = 5000L;
+    /** A bind from a cold process is slower: Shizuku has to start the service first. */
+    private static final long COLD_BIND_WAIT_MS = 12000L;
     private static IOuterlockShell service;
     private static int version = 3;
     private static boolean requested;
+    private static long bindStartedAt;
     private static boolean permissionAsked;
 
     private static final ServiceConnection CONNECTION = new ServiceConnection() {
@@ -62,11 +65,27 @@ public final class ShellBridge {
         }
         synchronized (LOCK) {
             if (service != null) return true;
-            if (!requested) {
+            long now = System.currentTimeMillis();
+            // An attempt that never delivered must not latch. After the app has
+            // been idle the first bind is slow, and a binder that died leaves
+            // the flag set; either way the service path used to stay
+            // unavailable for the rest of the process. Forget an attempt older
+            // than its wait and bind again.
+            if (requested && now - bindStartedAt > BIND_WAIT_MS) {
+                try {
+                    Shizuku.unbindUserService(args(version), CONNECTION, false);
+                } catch (Throwable ignored) {
+                    // The server may already be gone; binding again is what matters.
+                }
+                requested = false;
+            }
+            boolean cold = !requested;
+            if (cold) {
                 requested = true;
+                bindStartedAt = now;
                 Shizuku.bindUserService(args(version), CONNECTION);
             }
-            long deadline = System.currentTimeMillis() + BIND_WAIT_MS;
+            long deadline = now + (cold ? COLD_BIND_WAIT_MS : BIND_WAIT_MS);
             while (service == null) {
                 long left = deadline - System.currentTimeMillis();
                 if (left <= 0) break;
@@ -78,7 +97,11 @@ public final class ShellBridge {
                 }
             }
             boolean bound = service != null;
-            android.util.Log.i("OuterlockShell", "ensure: service bound=" + bound);
+            // Nothing came back: let the next call try again instead of refusing
+            // for the rest of the process.
+            if (!bound) requested = false;
+            android.util.Log.i(
+                "OuterlockShell", "ensure: service bound=" + bound + (cold ? " (cold)" : ""));
             return bound;
         }
     }
