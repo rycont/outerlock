@@ -123,20 +123,21 @@ Order:
    `ENROL_SECRET`. The two secret values are staged on the NAS workmachine at
    `/root/outerlock/secrets/fcm-service-account.json` and
    `/root/outerlock/secrets/nextdns-api-key`; read each once when filling the
-   environment and never print it. `NEXTDNS_DRYRUN` starts at `1`: the first
-   sync after the cutover is when the live block list changes shape, so it is
-   read before it applies.
+   environment and never print it. `NEXTDNS_DRYRUN` is `0` in production, or
+   left unset: the cutover deploys with the real sync on, and the first sync log
+   is read afterwards.
 3. Fire the build: `cf builds create outerlock`. Its `npm run deploy` runs the
    guarded cutover (section 3) and then deploys.
 4. Verify `/locked`, `/feature-state` and `/releases/manifest` on the new
    worker.
 5. Push the client commits.
-6. Read the first NextDNS sync log. It must show the intended catalog: the dns
-   entities, including the five domains blocked at both layers (`arxiv.org`,
-   `hf.co`, `huggingface.co`, `huggingface.com`, `wikipedia.org`), and the pluck
-   lines as network entities, with `google.com/search` style entries staying
-   URL-scoped. When it matches, set `NEXTDNS_DRYRUN=0`, redeploy through the
-   same build path, and confirm the real sync applies that diff.
+6. Read the first NextDNS sync log and compare it with the intended catalog:
+   the dns entities, including the five domains blocked at both layers
+   (`arxiv.org`, `hf.co`, `huggingface.co`, `huggingface.com`,
+   `wikipedia.org`), and the pluck lines as network entities, with
+   `google.com/search` style entries staying URL-scoped. The sync has already
+   applied by the time this log exists, so a mismatch is corrected by fixing the
+   entities and letting the next state change sync again.
 7. Delete the old KV state (section 9).
 
 **Push freeze.** From step 2 until step 4 nobody pushes to `main` except the
