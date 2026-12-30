@@ -207,6 +207,32 @@ with tempfile.TemporaryDirectory(prefix="outerlock-release-publish-") as tmp:
             raise RuntimeError(f"Release document carries a malformed slot: {target}")
     release_sequence = max(item["sequence"] for target, item in expected.items()
                            if target != "android-shell-apk")
+    # The server answers /releases/manifest from latest.json, and that is the only
+    # surface a phone reads. A shell build refreshes its android slot here, with
+    # the slots it does not own carried over untouched, so the two documents can
+    # never disagree about the newest shell.
+    shell = expected.get("android-shell-apk")
+    if shell is not None:
+        served = f"android/outerlock-{shell['sequence']}.apk"
+        if exact_object(served) is None:
+            put(served, base / shell["path"], "application/vnd.android.package-archive")
+        if public_hash(served, shell["size"]) != shell["sha256"]:
+            raise RuntimeError(f"Public shell artifact does not match {served}; deployment stopped")
+        listed = json.loads(cf("list", "--prefix", "latest.json", "--per-page", "2") or "[]")
+        manifest = {}
+        if listed != []:
+            manifest = json.loads(cf("get", "latest.json", "--text"))
+        if not isinstance(manifest, dict):
+            raise RuntimeError("latest.json is not an object; deployment stopped")
+        manifest["android"] = {
+            "versionCode": shell["sequence"],
+            "versionName": f"v{shell['sequence']}",
+            "url": f"/releases/{served}",
+            "sha256": shell["sha256"],
+            "size": shell["size"],
+        }
+        Path("/tmp/latest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        put("latest.json", "/tmp/latest.json", "application/json")
     for key in (f"version/v{release_sequence}.json", "version/current.json"):
         if key.startswith("version/v") and exact_object(key) is not None:
             with public_object(key, timeout=20) as response:
