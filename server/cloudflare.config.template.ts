@@ -1,4 +1,4 @@
-import { bindings, defineConfig, triggers } from 'cf/config'
+import { bindings, defineConfig, exports, triggers } from 'cf/config'
 
 export default defineConfig({
     worker: {
@@ -23,6 +23,14 @@ export default defineConfig({
             PASSKEY_ORIGIN: bindings.text('https://outerlock.rycont.workers.dev'),
             ENROL_SECRET: bindings.secret(),
             FCM_SERVICE_ACCOUNT: bindings.secret(),
+        },
+        // The old worker's Relay Durable Object held the passkeys and the
+        // sessions. Deleting the class takes its namespace and its storage with
+        // it in this deploy, and the new server has no binding to it left to
+        // remove, so the class and the binding go together (10061/10064).
+        // He re-enrols instead of copying the passkeys.
+        exports: {
+            Relay: exports.durableObject({ state: 'deleted' }),
         },
     },
 })

@@ -84,6 +84,13 @@ from now on:
 3. Applies any pending migration from `migrations/`.
 4. `cf deploy`.
 
+The deploy deletes the old worker's Relay Durable Object class: the template
+declares it in `exports` as `{ state: 'deleted' }` and leaves no binding, so the
+class, its namespace and its storage go in this deploy. That is what the live
+worker needs (10064 without the declaration, 10061 if the binding outlived the
+class). Its storage held the old passkeys and sessions; he agreed to re-enrol
+instead of copying them.
+
 The first deploy runs through Workers Builds so it exercises the same path every
 later deploy uses. There is no manual `cf deploy` from the NAS.
 
