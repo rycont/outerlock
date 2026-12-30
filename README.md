@@ -1,11 +1,20 @@
 # outerlock
 
+자물쇠가 밖에 있는 도어락이다. 아침에만 쓰는 물건이 아니라 공부할 때도 쓴다.
+
 폰과 노트북의 잠금을 서버 하나가 정하고, 기기는 그 결정을 읽어 스스로 집행한다.
 잠금을 풀려면 남은 시간 잔액을 쓴다.
 
 ```bash
 $ curl -s https://outerlock.example.com/locked
 [{"name":"com.example.app","kind":"dns","groups":[]}, …]
+```
+
+여는 것도 한 줄이다. 패스키로 로그인한 소유자만 부를 수 있다.
+
+```bash
+$ curl -s -X POST https://outerlock.example.com/unlock \
+  -H "Authorization: Bearer <session>" -d '{"until": 1767225600000}'
 ```
 
 집행은 기기 안에서 끝난다. 안드로이드는 Shizuku 셸 서비스로 앱을 서스펜드하고,
