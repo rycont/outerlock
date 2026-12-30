@@ -86,6 +86,22 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_list_releases_everything_that_is_still_down() {
+        let desired: BTreeSet<String> = BTreeSet::new();
+        let current: BTreeSet<String> = [
+            "com.example.a",
+            "com.example.b",
+            "com.example.c",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        let (suspend, unsuspend) = plan(&desired, &current, None);
+        assert!(suspend.is_empty());
+        assert_eq!(unsuspend.len(), 3);
+    }
+
+    #[test]
     fn a_package_the_phone_does_not_have_is_left_out_and_stays_in_the_catalog() {
         let desired: BTreeSet<String> = [
             "com.example.installed",

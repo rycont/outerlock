@@ -16,7 +16,8 @@ const context = () => ({
 beforeAll(() => {
     const made = d1()
     database = made.database
-    env = { DB: made.db }
+    // These tests are about the lock itself; the device secret has its own test.
+    env = { DB: made.db, LOCKED_GRACE_UNTIL: String(Date.now() + 60_000) }
     database.exec(`
 CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL, groups TEXT NOT NULL) STRICT;
 CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,

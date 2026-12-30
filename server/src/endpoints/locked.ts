@@ -1,5 +1,5 @@
 import * as valibot from 'valibot'
-import { base } from '../auth.ts'
+import { base, device } from '../auth.ts'
 import { db } from '../db.ts'
 import { catalog, current } from '../state.ts'
 
@@ -9,6 +9,7 @@ import { catalog, current } from '../state.ts'
  */
 export const locked = base
     .route({ method: 'GET', path: '/locked' })
+    .use(device)
     .output(
         valibot.array(
             valibot.object({

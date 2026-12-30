@@ -14,4 +14,6 @@ export interface Env {
     NEXTDNS_API_BASE?: string
     NEXTDNS_DRYRUN?: string
     FCM_SERVICE_ACCOUNT?: string
+    /** Unix ms until which an unauthenticated GET /locked is still answered. */
+    LOCKED_GRACE_UNTIL?: string
 }

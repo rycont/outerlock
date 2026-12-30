@@ -3,10 +3,10 @@ import * as valibot from 'valibot'
 import { base, owner, refuse } from '../auth.ts'
 import { db } from '../db.ts'
 import { eq } from 'drizzle-orm'
-import { balance, close, current } from '../state.ts'
+import { balance, catalog, close, current } from '../state.ts'
 import { featureState } from '../schema.ts'
 import { SOCIAL_MODE } from '../features.ts'
-import { sessions } from '../schema.ts'
+import { sessionTargets, sessions } from '../schema.ts'
 import { send } from '../fcm.ts'
 import { sync } from '../nextdns.ts'
 
@@ -21,6 +21,9 @@ export const unlockSet = base
     .input(
         valibot.strictObject({
             until: valibot.number(),
+            // Omitted opens everything (the wildcard). A list opens exactly those
+            // catalog entries, which is what a partial unlock is.
+            targets: valibot.optional(valibot.array(valibot.string())),
             rate: valibot.optional(
                 valibot.object({
                     num: valibot.number(),
@@ -63,15 +66,31 @@ export const unlockSet = base
         const cost = Math.floor((seconds * rate.num) / rate.den)
         if (cost > (await balance(store)))
             refuse('CONFLICT', 'insufficient_balance')
+        const id = randomUUID()
+        const wanted = input.targets?.filter((name) => name.length > 0) ?? []
+        // An empty list would open nothing while looking open; treat it as the
+        // wildcard the caller actually asked for.
+        const wildcard = wanted.length === 0
+        if (!wildcard) {
+            const known = new Set((await catalog(store)).map((row) => row.name))
+            const unknown = wanted.filter((name) => !known.has(name))
+            if (unknown.length > 0) refuse('BAD_REQUEST', 'unknown_target')
+        }
         await store.insert(sessions).values({
-            id: randomUUID(),
+            id,
             startsAt: now,
             endsAt: input.until,
             closedAt: null,
             rateNum: rate.num,
             rateDen: rate.den,
-            wildcard: 1,
+            wildcard: wildcard ? 1 : 0,
         })
+        if (!wildcard)
+            await store
+                .insert(sessionTargets)
+                .values(
+                    wanted.map((name) => ({ sessionId: id, entityName: name })),
+                )
         context.ctx.waitUntil(send(context.env, context.ctx))
         context.ctx.waitUntil(sync(context.env))
         return { locked: false, relockAt: input.until }

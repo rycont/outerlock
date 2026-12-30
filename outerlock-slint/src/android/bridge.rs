@@ -324,8 +324,16 @@ impl Phone {
         packages: &BTreeSet<String>,
     ) -> Result<Option<&'static str>, String> {
         use crate::android::shizuku::service::Request;
-        let desired: Vec<String> = packages.iter().cloned().collect();
-        let mut asked = desired.clone();
+        // Every managed package is asked about, not just the wanted ones: a full
+        // unlock has an empty wanted set, and the packages still suspended from
+        // the last lock have to be found and released.
+        let listed = self.service_reply(&Request::Installed)?;
+        if !listed.ok {
+            return Err(listed
+                .error
+                .unwrap_or_else(|| crate::android::shizuku::APPLY_FAILED.to_string()));
+        }
+        let mut asked = listed.installed;
         if !asked.iter().any(|name| name == crate::lock_plan::PLAY_STORE) {
             asked.push(crate::lock_plan::PLAY_STORE.to_string());
         }
@@ -428,13 +436,16 @@ impl Phone {
                 .collect();
             // A package the package manager refuses must not fail the rest: they
             // are already applied, and the refusal is reported on its own.
+            // Everything wanted is down, and nothing else is left down: an apply
+            // that releases nothing while reporting success is the failure this
+            // checks for.
             let wrong = !after.ok
                 || suspend
                     .iter()
                     .any(|name| !failed.contains(name) && !now_suspended.contains(name))
-                || unsuspend
+                || now_suspended
                     .iter()
-                    .any(|name| !failed.contains(name) && now_suspended.contains(name));
+                    .any(|name| !failed.contains(name) && !packages.contains(name));
             if wrong {
                 return Err(crate::android::shizuku::APPLY_FAILED.to_string());
             }

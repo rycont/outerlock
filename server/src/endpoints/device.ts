@@ -19,7 +19,7 @@ export const device = base
             ),
         }),
     )
-    .output(valibot.object({ id: valibot.string() }))
+    .output(valibot.object({ id: valibot.string(), secret: valibot.string() }))
     .handler(async ({ input, context }) => {
         const store = db(context.env)
         const now = Date.now()
@@ -29,17 +29,21 @@ export const device = base
             .where(eq(devices.token, input.fcmToken))
             .get()
         const id = existing?.id ?? `dev_${randomUUID()}`
+        // A device keeps one secret for its life: re-registering the same push
+        // token must not hand a new reader the old device's authority.
+        const secret = existing?.secret ?? randomUUID().replace(/-/g, '')
         await store
             .insert(devices)
             .values({
                 id,
                 platform: input.platform,
                 token: input.fcmToken,
+                secret,
                 updatedAt: now,
             })
             .onConflictDoUpdate({
                 target: devices.id,
-                set: { platform: input.platform, updatedAt: now },
+                set: { platform: input.platform, updatedAt: now, secret },
             })
-        return { id }
+        return { id, secret }
     })

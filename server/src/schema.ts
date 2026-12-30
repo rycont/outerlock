@@ -41,6 +41,8 @@ export const devices = sqliteTable('devices', {
     id: text('id').primaryKey(),
     platform: text('platform').notNull(),
     token: text('token').notNull(),
+    // The device's own bearer token: reading what to enforce is not public.
+    secret: text('secret'),
     updatedAt: integer('updated_at').notNull(),
 })
 
