@@ -82,7 +82,9 @@ FROM legacy_entities, json_each(
     CASE
         WHEN json_type(source_json, '$.lines') = 'array'
             THEN json_extract(source_json, '$.lines')
-        ELSE json_array('block ' || name)
+        ELSE json_array(
+            'block ' || name || COALESCE(json_extract(source_json, '$.path'), '')
+        )
     END
 ) AS line
 WHERE json_extract(source_json, '$.pluck') = 1
