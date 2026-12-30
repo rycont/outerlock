@@ -343,26 +343,32 @@ export component PickTargetRow inherits Rectangle {
         alignment: start;
         Rectangle {
             width: 20px;
-            height: 20px;
-            border-radius: 6px;
-            border-width: 1px;
-            border-color: root.item.selected ? Theme.ink : Theme.line;
-            background: root.item.selected ? Theme.ink : transparent;
-            Text {
-                visible: root.item.selected;
-                text: "✓";
-                color: white;
-                font-size: 13px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                width: 100%;
-                height: 100%;
+            height: 100%;
+            box := Rectangle {
+                width: 20px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: root.item.selected ? Theme.ink : Theme.line;
+                background: root.item.selected ? Theme.ink : transparent;
+                Text {
+                    visible: root.item.selected;
+                    text: "✓";
+                    color: white;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    width: 100%;
+                    height: 100%;
+                }
             }
         }
         OpenCardText {
             text: root.item.name;
             color: Theme.ink;
             wrap: char-wrap;
+            height: 100%;
             vertical-alignment: center;
         }
     }
