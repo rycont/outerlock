@@ -1,0 +1,36 @@
+import { Screen, HomeState } from "../home-state.slint";
+import { Heading, Card, Chip } from "../primitives.slint";
+
+export global SocialHome {
+    public pure function shows-card(s: HomeState) -> bool { return s.signed-in && s.social && s.social-confirmed && s.screen == Screen.home; }
+    // 해제가 걸려 있는 동안에는 해제 화면으로 들어가는 뱃지를 띄우지 않는다.
+    public pure function shows-unlock-badge(s: HomeState) -> bool { return s.signed-in && s.social && s.social-confirmed && s.social-can-open && s.open-until == ""; }
+    public pure function shows-stop-badge(s: HomeState) -> bool { return s.signed-in && s.social && s.social-confirmed; }
+}
+export component SocialCard inherits Card {
+    in property <length> window-width;
+    Heading {
+        text: "약속모드가 켜져 있어요";
+        font-size: root.window-width < 275px ? 16px : 18px;
+    }
+}
+export component SocialUnlockBadge inherits HorizontalLayout {
+    in property <bool> busy;
+    callback enter();
+    alignment: end;
+    Chip {
+        label: "잠금 해제";
+        enabled: !root.busy;
+        clicked => { root.enter(); }
+    }
+}
+export component SocialStopBadge inherits HorizontalLayout {
+    in property <bool> busy;
+    callback stop-social();
+    alignment: end;
+    Chip {
+        label: "약속이 끝났어요";
+        enabled: !root.busy;
+        clicked => { root.stop-social(); }
+    }
+}

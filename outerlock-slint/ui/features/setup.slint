@@ -1,0 +1,43 @@
+import { Screen, HomeState } from "../home-state.slint";
+import { Heading, Card, TapCard, Note } from "../primitives.slint";
+
+export global SetupHome {
+    public pure function shows-passkey-card(s: HomeState) -> bool { return s.screen == Screen.home && !s.signed-in; }
+    public pure function shows-shizuku-preview-card(s: HomeState) -> bool { return s.signed-in && s.screen == Screen.home && s.phone && !s.preview-shizuku-connected && s.preview-home-setup == "shizuku"; }
+    public pure function shows-location-card(s: HomeState) -> bool { return s.signed-in && s.phone && !s.has-home && s.screen == Screen.home; }
+}
+
+export component PasskeyCard inherits TapCard {
+    in property <bool> busy;
+    callback sign-in();
+    label: "패스키로 로그인";
+    enabled: !root.busy;
+    clicked => { root.sign-in(); }
+    Heading { text: "패스키로 로그인"; }
+}
+// 셸이 응답하지 않을 때 홈에 뜨는 카드. 누르면 다시 시도하고, 그 시도가
+// 곧 Shizuku의 권한 요청이 된다.
+export component ShizukuProblemCard inherits TapCard {
+    in property <string> problem;
+    callback retry();
+    label: "Shizuku 다시 시도";
+    clicked => { root.retry(); }
+    Heading { text: "Shizuku가 응답하지 않아요"; }
+    Note { text: root.problem; }
+}
+
+export component ShizukuCard inherits Card {
+    VerticalLayout {
+        spacing: 8px;
+        Heading { text: "Shizuku가 연결되지 않았어요"; }
+    }
+}
+
+export component LocationCard inherits TapCard {
+    in property <bool> busy;
+    callback register-home();
+    label: "현재 위치를 집으로 설정";
+    enabled: !root.busy;
+    clicked => { root.register-home(); }
+    Heading { text: "현재 위치를 집으로 설정"; }
+}

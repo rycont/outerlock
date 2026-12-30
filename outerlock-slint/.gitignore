@@ -1,0 +1,8 @@
+/target/
+/android/.gradle/
+/android/local.properties
+/android/app/build/
+/android/app/src/main/jniLibs/
+/android/app/google-services.json
+/android/app/src/main/assets/rish_shizuku.dex
+/android/build/

@@ -1,0 +1,46 @@
+import { Screen, HomeState } from "../home-state.slint";
+import { Theme, Heading, OpenCardText, Card, Chip, TargetRow, OpenTargetRow } from "../primitives.slint";
+
+export global OpenWindowHome {
+    public pure function shows-card(s: HomeState) -> bool { return s.signed-in && s.screen == Screen.home && s.open-until != ""; }
+    public pure function shows-badge(s: HomeState) -> bool { return s.signed-in && s.open-until != ""; }
+}
+export component OpenWindowCard inherits Card {
+    in property <string> open-until;
+    in property <[TargetRow]> open-targets;
+    VerticalLayout {
+        spacing: 8px;
+        Heading { text: "잠금이 풀려 있어요"; }
+        OpenCardText {
+            text: root.open-until + "에 닫혀요";
+            color: Theme.dim;
+        }
+    }
+    if root.open-targets.length > 0 : VerticalLayout {
+        spacing: 8px;
+        for target in root.open-targets : Rectangle {
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.base;
+            min-height: target-content.min-height;
+            vertical-stretch: 0;
+            target-content := VerticalLayout {
+                padding: 12px;
+                OpenTargetRow { item: target; }
+            }
+        }
+    }
+}
+export component OpenWindowBadge inherits HorizontalLayout {
+    in property <bool> open-active;
+    in property <bool> busy;
+    in property <Screen> screen;
+    callback close-window;
+    alignment: end;
+    Chip {
+        label: "지금 잠그기";
+        enabled: root.open-active && !root.busy && root.screen == Screen.home;
+        clicked => { root.close-window(); }
+    }
+}

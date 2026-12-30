@@ -1,0 +1,30 @@
+{
+  "manifest_version": 2,
+  "name": "Outerlock",
+  "version": "1.3.1",
+  "description": "Outerlock desktop lock enforcement using the public effective policy.",
+  "permissions": [
+    "webRequest",
+    "webRequestBlocking",
+    "<all_urls>",
+    "notifications"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "persistent": true
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "outerlock@rycont.dev",
+      "strict_min_version": "121.0",
+      "update_url": "https://outerlock.rycont.workers.dev/releases/zen/updates.json",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
+  }
+}

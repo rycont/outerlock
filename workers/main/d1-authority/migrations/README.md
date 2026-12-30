@@ -1,0 +1,33 @@
+# Revision removal: current-session bridge
+
+`001-access-current-shadow.sql` is an additive rehearsal migration for the production D1 schema. It does not drop or rename an existing table, write the ledger, alter the session history, or change public and app contracts. `access_current.session_id` is the identity of the current normal session, not a counter. A temporary read-only comparison still consults the old selector. Only after all callers use the new contract can the physical revision column and compatibility projection be removed.
+
+## Writer and transaction boundaries
+
+- Ordinary mail withdrawal, the mail-triggered global lock, scheduled noon start/lock, and owner phone social/emergency mutations use the `phone` Relay. The D1 entrypoints reject any other Relay instance ID before mutating, and share that instance's serialized writer queue. Emergency enable authorization is read from the bank Relay; it does not make that Relay a normal-session writer.
+- In shadow mode a new session, any closed predecessor, targets, debit/refund, and the pointer move use one D1 batch. The session SQL checks both the old selector and the shadow pointer in the batch, not only before it. Emergency's device acknowledgment must still refer to the same active row and does not create a pointer move. Exemption and negative-balance rules remain unchanged. The ledger's existing SQL balance guard still protects ordinary withdrawals against a concurrent credit or decay; those ledger-only actions are intentionally not moved with this step.
+- A SQL trigger must not be added to advance this pointer during mixed-version rollout. Workerd D1 counts trigger effects in `meta.changes`; the original writer can then report a conflict after an already committed session and debit. Use the explicit conditional batch statement instead.
+- Scope of the proof: all normal-session callers in this source and Workerd fixture routes. Separately controlled account/operator SQL and any unreviewed process with D1 write access are outside this in-code guarantee. Inventory and eliminate unauthorized alternate session writers before a production cutover. NextDNS updates metadata on a system row; it cannot be treated as a writer of current normal sessions from this source.
+
+## Cutover checkpoints
+
+The first compatibility release confines normal-session operations to the existing phone Relay while leaving `ACCESS_CURRENT_SHADOW_CHECK` unset. This release does not apply D1 schema changes, change the wire format, or retire old clients. The state adapter work follows separately within this rollout.
+
+1. Take a rollback snapshot of the schema/current pointer basis and ledger sequence; review the actual production binding, deployed source, and outside writer access. Rehearse enable, fail-closed behavior, and rollback with production-shaped fixtures covering the signed phone, mail, noon, social, and emergency paths.
+2. The additive schema can be staged with `ACCESS_CURRENT_SHADOW_CHECK` unset. Legacy writes continue as before; the unmaintained pointer may go stale. Before enabling the bridge, bring the seed into parity under an approved quiescent writer boundary or a reviewed serialized reseed. Re-running the migration deliberately does not overwrite a populated pointer. Do not enable the bridge on an unverified pointer or during concurrent old-writer rollout.
+3. First deploy with old contracts unchanged and explicitly verify that the shadow matches, owner routes and ordinary withdrawal still work, credits/decay are not changed, and any mismatch inhibits a session write instead of masking it. Roll back by disabling the bridge before falling back to old code; reconcile the pointer again before retrying.
+4. In a later gated stage, introduce durable operation-ID replay for session and ledger mutations, switch all readers and writers to the current pointer, and migrate the remaining app, mail, and cron contracts. Remove the legacy revision and stale-rejection behavior only after retirement and rollback compatibility are proven. This file does not authorize any live migration or release.
+
+## Transitional mirror
+
+After the table is seeded and the compatible writer is deployed, `ACCESS_CURRENT_SHADOW_CHECK=mirror` updates the pointer in the same transaction as each new state row. An old-version write can temporarily leave the pointer stale during a mixed-version rollout. Mirror writes continue to use the old selector and atomically pick up a new successful current row, so stale pointer data does not stop normal or emergency access. An already-expired no-op does not repair or otherwise mutate the database. Read and verify pointer parity once all old writers have drained before strict checking or authoritative read cutover.
+
+## Applied operation receipts
+
+`002-access-operation-receipts.sql` is additive. `ACCESS_OPERATION_JOURNAL=1` lets the trusted mail adapter use its authenticated Message-ID digest and the noon adapter use its date-specific deadline. These are replay identities, not state. The receipt is inserted atomically with the state, pointer, target and ledger writes. Matching replays return unchanged without reopening or charging; conflicting payloads with the same identity are refused. Expired/no-op requests create neither a state nor a receipt. Legacy standalone lock and the existing emergency receipt routes retain their compatibility behavior. The journal switch can be turned off without dropping the table.
+
+## Primary pointer rehearsal
+
+`ACCESS_CURRENT_SHADOW_CHECK=primary` selects the current session by the singleton pointer for public policy, session reads, expiry publication and all mutations. During compatibility rollout the old selector is checked for parity and a mismatch fails unavailable rather than serving stale access. `/lock` still carries the legacy revision for old clients; that public value is not the current-session identity. The source keeps inserts compatible for rollback. Do not activate primary mode until at least one real expected mirror-write transition and its expiry has been observed, plus a live parity and configuration check; do not create a paid or manual session just for this proof.
+
+The same rehearsal removes revision requirements from the new canonical mutations, noon automation and emergency proof. The writer compares the observed session ID atomically, not a version number supplied by any current client. Only the legacy mail compatibility adapter still optionally compares an explicitly supplied old revision and the old projections still emit one for rollback. This stage does not remove legacy D1 table columns.

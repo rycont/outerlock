@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 새 피드 Live Update(승격된 지속 알림). 매니페스트 선언만으로 되는 권한이다. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 이게 없으면 제조사 절전이 앱을 재워서 알람이 안 깨고, 잠금이 조용히 안 걸린다. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 실시간 잠금 힌트 링크(전면 서비스, dataSync). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- 자체 업데이트 APK 설치. 첫 설치 때 "알 수 없는 앱 설치" 허용을 한 번 받는다. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Private DNS 감시견이 설정을 되돌리는 데 필요. 선언 후 adb pm grant가 필요하다. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+
+    <!-- API 30+ 에서 Curbox 서비스를 보려면 이 선언이 필요하다. 없으면 resolveService가 null. -->
+    <queries>
+        <intent><action android:name="neth.iecal.curbox.api.BIND" /></intent>
+        <intent><action android:name="neth.iecal.curbox.api.REQUEST_PERMISSION" /></intent>
+    </queries>
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Outerlock">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".HomeSettingsActivity" android:exported="false" />
+        <activity android:name=".PasskeyActivity" android:exported="false" />
+        <receiver android:name=".HomeArrivalReceiver" android:exported="false" />
+        <service android:name=".LockService" android:exported="false" />
+        <service
+            android:name=".PhoneLink"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <receiver android:name=".TickReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <!-- 자체 업데이트 설치 뒤에도 3분 틱이 살아나게 한다. -->
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- PackageInstaller 세션 커밋 결과(확인 요청/성공/실패)를 받는다. -->
+        <receiver android:name=".InstallResultReceiver" android:exported="false" />
+        <activity android:name=".ConfirmUpdateActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:noHistory="true" android:excludeFromRecents="true" />
+
+        <!-- Shizuku 바인더 획득 제공자(공식 통합). 서명급 권한으로 일반 앱 접근은 차단된다. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+    <receiver android:name=".OwnerKeyHandoffReceiver" android:exported="true" android:permission="android.permission.DUMP" /></application>
+</manifest>
+

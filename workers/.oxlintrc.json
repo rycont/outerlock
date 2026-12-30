@@ -1,0 +1,5 @@
+{
+    "categories": { "correctness": "off" },
+    "rules": { "eslint/id-length": ["error", { "min": 2, "properties": "never" }] },
+    "ignorePatterns": ["**/*.test.*"]
+}

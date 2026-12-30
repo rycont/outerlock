@@ -1,0 +1,231 @@
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+mod android_rish;
+#[cfg(target_os = "android")]
+pub mod shell_service;
+mod alog;
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod lock_plan;
+mod api;
+mod controller;
+#[cfg(not(target_os = "android"))]
+mod desktop_auth;
+#[cfg(not(target_os = "android"))]
+mod host_policy;
+mod model;
+mod passkey;
+mod platform;
+pub mod version;
+
+use controller::{Command, View};
+use model::Kind;
+use platform::Platform;
+use slint_kit::Router;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+slint::include_modules!();
+
+/// One screen of the window. The router keeps the stack; Slint only shows the current one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Route {
+    Home,
+    Settings,
+    Emergency,
+    CliInstall,
+}
+
+impl Route {
+    fn screen(self) -> Screen {
+        match self {
+            Self::Home => Screen::Home,
+            Self::Settings => Screen::Settings,
+            Self::Emergency => Screen::Emergency,
+            Self::CliInstall => Screen::CliInstall,
+        }
+    }
+}
+
+fn route(screen: Screen) -> Route {
+    match screen {
+        Screen::Home => Route::Home,
+        Screen::Settings => Route::Settings,
+        Screen::Emergency => Route::Emergency,
+        Screen::CliInstall => Route::CliInstall,
+    }
+}
+
+fn render(ui: &AppWindow, v: View) {
+    ui.set_signed_in(v.signed_in);
+    ui.set_busy(v.busy);
+    ui.set_social(v.social);
+    ui.set_social_confirmed(v.social_confirmed);
+    ui.set_social_can_open(v.social_can_open);
+    ui.set_emergency_enabled(v.emergency);
+    ui.set_emergency_active(v.emergency_active);
+    ui.set_has_home(v.home);
+    ui.set_balance(v.balance.into());
+    ui.set_open_until(v.open_until.into());
+    ui.set_open_active(v.open_active);
+    ui.set_open_targets(slint::ModelRc::new(slint::VecModel::from(
+        v.open_targets
+            .into_iter()
+            .map(|entry| TargetRow {
+                name: entry.name.into(),
+                kind: match entry.kind {
+                    Kind::Android => TargetKind::Android,
+                    Kind::Dns => TargetKind::Dns,
+                    Kind::Network => TargetKind::Url,
+                    Kind::Cli => TargetKind::Cli,
+                },
+            })
+            .collect::<Vec<_>>(),
+    )));
+    ui.set_status(v.status.into());
+    ui.set_shizuku_problem(v.shizuku_problem.into());
+}
+
+thread_local! {
+    // The controller publishes from its own thread; the router only ever runs on
+    // the UI thread, so the window keeps it there for the projection to read.
+    static NAVIGATION: std::cell::RefCell<Option<Router<Route>>> = const {
+        std::cell::RefCell::new(None)
+    };
+}
+
+fn with_router(f: impl FnOnce(&Router<Route>)) {
+    NAVIGATION.with(|slot| {
+        if let Some(router) = slot.borrow().as_ref() {
+            f(router);
+        }
+    });
+}
+
+/// Return to the root screen, dropping everything above it.
+fn pop_to(router: &Router<Route>, target: Route) {
+    while router.current() != target {
+        if !router.pop() {
+            router.replace(target);
+            return;
+        }
+    }
+}
+
+/// Screens that stop making sense leave by themselves; everything else stays where the user put it.
+fn leave_stale_screen(ui: &AppWindow, router: &Router<Route>) {
+    let current = router.current();
+    if !ui.get_signed_in() && current != Route::Home {
+        pop_to(router, Route::Home);
+    }
+}
+
+pub fn valid_unlock_minutes(text: &str) -> bool {
+    model::duration_minutes(text).is_some()
+}
+
+fn window(platform: Arc<dyn Platform>) -> Result<(), slint::PlatformError> {
+    let ui = AppWindow::new()?;
+    #[cfg(feature = "diagnostic-runtime")]
+    if let Some(marker) = match option_env!("OUTERLOCK_DIAGNOSTIC_VARIANT") {
+        Some("A") => Some(slint::Color::from_rgb_u8(8, 221, 91)),
+        Some("B") => Some(slint::Color::from_rgb_u8(236, 21, 190)),
+        _ => None,
+    } {
+        ui.set_diagnostic_marker(marker);
+    }
+    ui.set_phone(platform.is_phone());
+    ui.on_valid_minutes(|s| valid_unlock_minutes(s.as_str()));
+
+    let router = Router::new(Route::Home);
+    let projected = ui.as_weak();
+    let _projection = router.observe(move |navigation| {
+        if let Some(ui) = projected.upgrade() {
+            ui.set_screen(navigation.route().screen());
+            ui.set_change(navigation.change().into());
+        }
+    });
+    let pushed = router.clone();
+    ui.on_navigate(move |screen| {
+        let target = route(screen);
+        if target != pushed.current() {
+            pushed.push(target);
+        }
+    });
+    // Android can report one Back press twice (callback and input queue). A
+    // second pop inside this window is the same press, not a second screen.
+    let popped = router.clone();
+    let last_back = std::cell::Cell::new(Instant::now() - Duration::from_secs(1));
+    let sheet = ui.as_weak();
+    ui.on_back(move || {
+        let now = Instant::now();
+        if now.duration_since(last_back.get()) < Duration::from_millis(300) {
+            return;
+        }
+        last_back.set(now);
+        // The unlock sheet floats above the screens, so it closes first.
+        if let Some(ui) = sheet.upgrade()
+            && ui.get_social_sheet_open()
+        {
+            ui.set_social_sheet_open(false);
+            return;
+        }
+        popped.pop();
+    });
+
+    NAVIGATION.with(|slot| *slot.borrow_mut() = Some(router.clone()));
+    let weak = ui.as_weak();
+    let commands = controller::run(platform.clone(), move |view| {
+        weak.upgrade_in_event_loop(move |ui| {
+            render(&ui, view);
+            with_router(|router| leave_stale_screen(&ui, router));
+        })
+        .is_ok()
+    });
+    macro_rules! handler {
+        ($f:ident,$command:expr) => {{
+            let tx = commands.clone();
+            ui.$f(move || {
+                let _ = tx.send($command);
+            });
+        }};
+    }
+    handler!(on_sign_in, Command::SignIn);
+    handler!(on_stop_social, Command::SocialOff);
+    handler!(on_register_home, Command::Home);
+    handler!(on_retry_shizuku, Command::RetryShizuku);
+    let tx = commands.clone();
+    let weak = ui.as_weak();
+    ui.on_close_window(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_open_active(false);
+        }
+        let _ = tx.send(Command::LockNow);
+    });
+    let tx = commands.clone();
+    ui.on_open_social(move |minutes| {
+        let _ = tx.send(Command::Social(minutes.to_string()));
+    });
+    ui.on_open_emergency(move |minutes| {
+        let _ = commands.send(Command::Emergency(minutes.to_string()));
+    });
+    ui.show()?;
+    // The router owns the back key; it needs the focus to receive it.
+    ui.invoke_take_focus();
+    slint::invoke_from_event_loop(move || platform.signal_runtime_ready())
+        .map_err(|_| slint::PlatformError::from("Outerlock UI did not start"))?;
+    ui.run()
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn desktop_main() -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(url) = std::env::args_os().nth(1) {
+        let url = url
+            .into_string()
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+        return desktop_auth::deliver(&url)
+            .map_err(|_| std::io::Error::other("No active Outerlock sign-in request").into());
+    }
+    window(Arc::new(platform::desktop::Desktop::default()))?;
+    Ok(())
+}

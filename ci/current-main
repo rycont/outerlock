@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "${GITHUB_REF:-}" == refs/heads/main ]]
+[[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ ]]
+[[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+[[ "${GITHUB_REPOSITORY:-}" == rycont/outerlock ]]
+remote=$(curl -fsS --max-time 12 -H "Authorization: Bearer ${CHECKOUT_READ_TOKEN:?}" -H 'Accept: application/vnd.github+json' https://api.github.com/repos/rycont/outerlock/git/ref/heads/main | jq -er '.object.sha')
+[[ "$remote" == "$GITHUB_SHA" ]] || { echo 'main moved since dispatch; review and dispatch again' >&2; exit 3; }

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Outerlock
+Comment=View Outerlock status and publish local policy
+Comment[ko]=Outerlock 잠금 상태 보기 및 공유 규칙 갱신
+Exec=outerlock %u
+Icon=dev.rycont.Outerlock
+Terminal=false
+MimeType=x-scheme-handler/outerlock;
+Categories=Utility;

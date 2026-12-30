@@ -1,0 +1,49 @@
+name: Outerlock push check
+# Read-only diagnosis for the push path: which secrets the worker has (names
+# only, never values), and a live tail while a lock change is sent.
+on:
+  workflow_dispatch:
+    inputs:
+      tail-seconds:
+        description: Seconds to tail the worker log after listing secrets
+        type: string
+        default: '0'
+permissions:
+  contents: read
+jobs:
+  check:
+    # The Cloudflare token is scoped to this environment, so the job has to
+    # declare it or the secret arrives empty.
+    environment: outerlock-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 22.24.0
+          package-manager-cache: false
+      - name: Install wrangler
+        run: npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/wr" wrangler@4
+      - name: Secret names on the worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.OUTERLOCK_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.OUTERLOCK_R2_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          wr="$RUNNER_TEMP/wr/node_modules/.bin/wrangler"
+          echo "== secret names"
+          "$wr" secret list --name outerlock 2>&1 | tail -40 || true
+      - name: Tail the worker while a change is sent
+        if: inputs.tail-seconds != '0'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.OUTERLOCK_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.OUTERLOCK_R2_ACCOUNT_ID }}
+          SECONDS_TO_TAIL: ${{ inputs.tail-seconds }}
+        run: |
+          set -euo pipefail
+          wr="$RUNNER_TEMP/wr/node_modules/.bin/wrangler"
+          timeout "$SECONDS_TO_TAIL" "$wr" tail outerlock --format pretty 2>&1 | tail -200 || true

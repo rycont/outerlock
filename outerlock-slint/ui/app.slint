@@ -1,0 +1,355 @@
+import { ScrollView } from "std-widgets.slint";
+import { KitRouter, KitScreen, RouteChange } from "@kit";
+import { Screen, HomeState } from "home-state.slint";
+import { Theme, Action, Card, Chip, Note, Heading, SettingsRow, SettingsDivider, CliSetupActions, Minutes, TargetKind, TargetRow } from "primitives.slint";
+import { BalanceHome, BalanceCard } from "features/balance.slint";
+import { SocialHome, SocialCard, SocialUnlockBadge, SocialStopBadge } from "features/social-mode.slint";
+import { OpenWindowHome, OpenWindowCard, OpenWindowBadge } from "features/open-window.slint";
+import { SetupHome, PasskeyCard, ShizukuCard, ShizukuProblemCard, LocationCard } from "features/setup.slint";
+
+export { TargetKind, TargetRow }
+
+import "fonts/suit_regular.ttf";
+import "fonts/suit_medium.ttf";
+import "fonts/suit_bold.ttf";
+
+component SettingsBadge inherits HorizontalLayout {
+    in property <Screen> screen;
+    callback enter();
+    alignment: end;
+    Chip {
+        label: "설정";
+        enabled: root.screen != Screen.settings;
+        clicked => { root.enter(); }
+    }
+}
+
+// Sub-screen header. Its only action leaves the screen, so the window routes it to the router.
+component PageHeader inherits VerticalLayout {
+    in property <string> title;
+    in property <string> back-label;
+    callback go-back();
+    padding-bottom: 12px;
+    vertical-stretch: 0;
+    HorizontalLayout {
+        min-height: 44px;
+        vertical-stretch: 0;
+        spacing: 4px;
+        Action {
+            horizontal-stretch: 0;
+            label: root.back-label;
+            quiet: true;
+            show-icon: true;
+            show-label: false;
+            horizontal-padding: 0px;
+            icon: @image-url("icons/caret-left.svg");
+            clicked => { root.go-back(); }
+        }
+        Text {
+            text: root.title;
+            color: Theme.ink;
+            font-size: 24px;
+            font-weight: 700;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Outerlock";
+    preferred-width: 420px;
+    preferred-height: 345px;
+    min-width: 250px;
+    min-height: 240px;
+    default-font-family: "SUIT";
+    background: Theme.base;
+
+    in property <color> diagnostic-marker: transparent;
+
+    in property <bool> phone;
+    in property <bool> signed-in;
+    in property <bool> busy;
+    in property <bool> social;
+    in property <bool> social-confirmed;
+    in property <bool> social-can-open;
+    in property <bool> emergency-enabled;
+    in property <bool> emergency-active;
+    in property <bool> has-home;
+    // Offline preview fixtures set these; neither platform supplies live connection status.
+    in property <bool> preview-connection-rows;
+    in property <bool> preview-shizuku-connected;
+    in property <string> preview-home-setup;
+    in property <string> balance;
+    in property <string> open-until;
+    // 열린 창이 화면에 있으면 "지금 잠그기"를 누를 수 있다.
+    in property <bool> open-active;
+    in property <[TargetRow]> open-targets;
+    in property <string> status;
+    // 비어 있지 않으면 홈에 Shizuku 재시도 카드가 뜬다.
+    in property <string> shizuku-problem;
+    // The unlock sheet floats above whatever screen is showing; it is not a route.
+    in-out property <bool> social-sheet-open: false;
+    // Rust owns the screen stack; these carry its current route and last navigation.
+    in-out property <Screen> screen: Screen.home;
+    in-out property <RouteChange> change: RouteChange.replace;
+    out property <bool> can-go-back: root.screen != Screen.home;
+    private property <HomeState> home-state: {
+        screen: root.screen,
+        signed-in: root.signed-in,
+        social: root.social,
+        social-confirmed: root.social-confirmed,
+        social-can-open: root.social-can-open,
+        open-until: root.open-until,
+        phone: root.phone,
+        has-home: root.has-home,
+        preview-home-setup: root.preview-home-setup,
+        preview-shizuku-connected: root.preview-shizuku-connected,
+    };
+    private property <string> page-title: screen == Screen.settings ? "설정" :
+        screen == Screen.emergency ? "긴급 잠금 해제" :
+        screen == Screen.cli-install ? "명령어 차단 설치" : "";
+    // Slint exposes the keyboard's top edge; the sheet sits above it when it is up.
+    private property <length> keyboard-top: root.virtual-keyboard-position.y > 0px && root.virtual-keyboard-position.y < root.height ? root.virtual-keyboard-position.y : root.height;
+    private property <length> margin: 24px;
+    private property <Edges> insets: root.safe-area-insets;
+    private property <length> page-top: root.phone ? 20px : 32px;
+    private property <length> page-bottom: 32px;
+
+    callback sign-in();
+    callback preview-open-extension();
+    callback open-social(string);
+    pure callback valid-minutes(string) -> bool;
+    callback stop-social();
+    callback close-window();
+    callback register-home();
+    callback retry-shizuku();
+    callback open-emergency(string);
+    callback navigate(Screen);
+    callback back();
+    public function take-focus() { router.take-focus(); }
+
+    router := KitRouter {
+        width: parent.width;
+        height: parent.height;
+        can-go-back: root.can-go-back || root.social-sheet-open;
+        back => { root.back(); }
+
+        KitScreen {
+            active: root.screen == Screen.home;
+            change: root.change;
+            home-scroll := ScrollView {
+                x: root.insets.left;
+                y: root.insets.top;
+                width: parent.width - root.insets.left - root.insets.right;
+                height: home-badges.visible ? max(0px, home-badges.y - 12px - root.insets.top) : parent.height - root.insets.top - root.insets.bottom;
+                content-width: self.visible-width;
+                content-height: content.height;
+                content := VerticalLayout {
+                    width: min(root.width - 2 * root.margin, 435px);
+                    height: max(home-scroll.visible-height, self.preferred-height);
+                    x: (parent.width - self.width) / 2;
+                    padding-top: root.page-top;
+                    padding-bottom: home-badges.visible ? 0px : root.page-bottom;
+                    spacing: 12px;
+
+                    // Features own visibility and content; the window sets the order and routes actions.
+                    if BalanceHome.shows-card(root.home-state) : BalanceCard { balance: root.balance; window-width: root.width; }
+                    if SocialHome.shows-card(root.home-state) : SocialCard { window-width: root.width; }
+                    if OpenWindowHome.shows-card(root.home-state) : OpenWindowCard { open-until: root.open-until; open-targets: root.open-targets; }
+                    if SetupHome.shows-shizuku-preview-card(root.home-state) : ShizukuCard {}
+                    if root.shizuku-problem != "" : ShizukuProblemCard { problem: root.shizuku-problem; retry => { root.retry-shizuku(); } }
+                    if SetupHome.shows-location-card(root.home-state) : LocationCard { busy: root.busy; register-home => { root.register-home(); } }
+                    if SetupHome.shows-passkey-card(root.home-state) : PasskeyCard { busy: root.busy; sign-in => { root.sign-in(); } }
+
+                    if root.status != "" : Note { text: root.status; color: #813A27; }
+                    Rectangle { vertical-stretch: 2; }
+                }
+            }
+            home-badges := VerticalLayout {
+                visible: root.screen == Screen.home;
+                x: root.insets.left + (parent.width - root.insets.left - root.insets.right - self.width) / 2;
+                y: parent.height - root.insets.bottom - self.height - root.page-bottom;
+                width: min(parent.width - root.insets.left - root.insets.right - 2 * root.margin, 435px);
+                height: self.preferred-height;
+                spacing: 6px;
+                if OpenWindowHome.shows-badge(root.home-state) : OpenWindowBadge { open-active: root.open-active; busy: root.busy; screen: root.screen; close-window => { root.close-window(); } }
+                if SocialHome.shows-unlock-badge(root.home-state) : SocialUnlockBadge { busy: root.busy; enter => { root.social-sheet-open = true; } }
+                if SocialHome.shows-stop-badge(root.home-state) : SocialStopBadge { busy: root.busy; stop-social => { root.stop-social(); } }
+                SettingsBadge { screen: root.screen; enter => { root.navigate(Screen.settings); } }
+            }
+        }
+
+        KitScreen {
+            active: root.screen == Screen.settings;
+            change: root.change;
+            ScrollView {
+                x: root.insets.left;
+                y: root.insets.top;
+                width: parent.width - root.insets.left - root.insets.right;
+                height: parent.height - root.insets.top - root.insets.bottom;
+                content-width: self.visible-width;
+                content-height: settings-content.height;
+                settings-content := VerticalLayout {
+                    width: min(root.width - 2 * root.margin, 435px);
+                    height: self.preferred-height;
+                    x: (parent.width - self.width) / 2;
+                    padding-top: root.page-top;
+                    padding-bottom: root.page-bottom;
+                    spacing: 12px;
+                    PageHeader { title: root.page-title; back-label: "홈"; go-back => { root.back(); } }
+                    VerticalLayout {
+                        alignment: start;
+                        vertical-stretch: 0;
+                        spacing: 18px;
+                        if root.phone : SettingsRow {
+                            label: "현재 위치를 집으로 설정";
+                            disclosure: false;
+                            enabled: !root.busy;
+                            clicked => { root.register-home(); }
+                        }
+                        if root.phone : SettingsDivider {}
+                        SettingsRow {
+                            label: "긴급 잠금 해제";
+                            disclosure: root.signed-in && (root.emergency-enabled || root.emergency-active);
+                            information-only: !self.disclosure;
+                            trailing-status: self.disclosure ? "" : "사용할 수 없음";
+                            clicked => { root.navigate(Screen.emergency); }
+                        }
+                        if root.preview-connection-rows && root.phone : SettingsDivider {}
+                        if root.preview-connection-rows && root.phone : SettingsRow {
+                            label: "Shizuku";
+                            disclosure: false;
+                            information-only: true;
+                            trailing-status: root.preview-shizuku-connected ? "연결됨" : "연결 안 됨";
+                        }
+                        if root.preview-connection-rows && !root.phone : SettingsDivider {}
+                        if root.preview-connection-rows && !root.phone : SettingsRow {
+                            label: "명령어 차단 설치";
+                            clicked => { root.navigate(Screen.cli-install); }
+                        }
+                        if root.preview-connection-rows && !root.phone : SettingsDivider {}
+                        if root.preview-connection-rows && !root.phone : SettingsRow {
+                            label: "브라우저 확장 설치";
+                            external-link: true;
+                            clicked => { root.preview-open-extension(); }
+                        }
+                    }
+                    if root.status != "" : Note { text: root.status; color: #813A27; }
+                    Rectangle { vertical-stretch: 2; }
+                }
+            }
+        }
+
+        KitScreen {
+            active: root.screen == Screen.emergency;
+            change: root.change;
+            ScrollView {
+                x: root.insets.left;
+                y: root.insets.top;
+                width: parent.width - root.insets.left - root.insets.right;
+                height: parent.height - root.insets.top - root.insets.bottom;
+                content-width: self.visible-width;
+                content-height: emergency-content.height;
+                emergency-content := VerticalLayout {
+                    width: min(root.width - 2 * root.margin, 435px);
+                    height: self.preferred-height;
+                    x: (parent.width - self.width) / 2;
+                    padding-top: root.page-top;
+                    padding-bottom: root.page-bottom;
+                    spacing: 12px;
+                    PageHeader { title: root.page-title; back-label: "설정"; go-back => { root.back(); } }
+                    if root.signed-in : Card {
+                        if root.emergency-active : Note { text: "긴급 잠금이 풀렸어요."; }
+                        if !root.emergency-enabled && !root.emergency-active : Note { text: "지금은 긴급 잠금 해제를 사용할 수 없어요."; }
+                        if root.emergency-enabled && !root.emergency-active : VerticalLayout {
+                            spacing: 14px;
+                            Note { text: "선택한 시간의 2배를 잔액에서 써요."; }
+                            emergency-input := Minutes { }
+                            Action {
+                                label: "잠금 풀기";
+                                enabled: !root.busy && root.valid-minutes(emergency-input.text);
+                                clicked => { root.open-emergency(emergency-input.text); }
+                            }
+                        }
+                    }
+                    if root.status != "" : Note { text: root.status; color: #813A27; }
+                    Rectangle { vertical-stretch: 2; }
+                }
+            }
+        }
+
+        KitScreen {
+            active: root.screen == Screen.cli-install;
+            change: root.change;
+            ScrollView {
+                x: root.insets.left;
+                y: root.insets.top;
+                width: parent.width - root.insets.left - root.insets.right;
+                height: parent.height - root.insets.top - root.insets.bottom;
+                content-width: self.visible-width;
+                content-height: cli-content.height;
+                cli-content := VerticalLayout {
+                    width: min(root.width - 2 * root.margin, 435px);
+                    height: self.preferred-height;
+                    x: (parent.width - self.width) / 2;
+                    padding-top: root.page-top;
+                    padding-bottom: root.page-bottom;
+                    spacing: 12px;
+                    PageHeader { title: root.page-title; back-label: "설정"; go-back => { root.back(); } }
+                    CliSetupActions {}
+                    Rectangle { vertical-stretch: 2; }
+                }
+            }
+        }
+
+    }
+
+    // The unlock sheet: a dim layer and a floating panel above every screen.
+    if root.social-sheet-open : Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: #3D3F4A44;
+        TouchArea { clicked => { root.social-sheet-open = false; } }
+        Rectangle {
+            x: root.insets.left + (parent.width - root.insets.left - root.insets.right - self.width) / 2;
+            y: min(root.height - root.insets.bottom - self.height - root.margin, root.keyboard-top - self.height - root.margin);
+            width: min(parent.width - root.insets.left - root.insets.right - 2 * root.margin, 435px);
+            height: min(parent.height - root.insets.top - root.insets.bottom - 2 * root.margin, sheet-content.preferred-height);
+            border-radius: 24px;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.panel;
+            TouchArea { }
+            ScrollView {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.visible-width;
+                content-height: sheet-content.height;
+                sheet-content := VerticalLayout {
+                    width: parent.width;
+                    height: self.preferred-height;
+                    padding: 20px;
+                    spacing: 14px;
+                    Heading { text: "잠금 해제 시간"; }
+                    social-input := Minutes { min-height: 48px; editor-style: true; }
+                    Action {
+                        label: "잠금 풀기";
+                        solid: true;
+                        enabled: !root.busy && root.valid-minutes(social-input.text);
+                        clicked => { root.social-sheet-open = false; root.open-social(social-input.text); }
+                    }
+                    if root.status != "" : Note { text: root.status; color: #813A27; }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        visible: root.diagnostic-marker != transparent;
+        x: 4px; y: root.insets.top + 6px; width: 14px; height: 14px;
+        background: root.diagnostic-marker;
+    }
+}

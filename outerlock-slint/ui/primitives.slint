@@ -1,0 +1,327 @@
+export global Theme {
+    out property <color> base: #F6F7FA;
+    out property <color> panel: #FCFCFD;
+    out property <color> pane: #EBECF5;
+    out property <color> raised: #E3E5EE;
+    out property <color> line: #EBECF5;
+    out property <color> ink: #3D3F4A;
+    out property <color> dim: #686B79;
+    out property <color> faint: #626876;
+}
+
+export component Note inherits Text {
+    color: Theme.dim;
+    font-size: 16px;
+    wrap: word-wrap;
+}
+export component OpenCardText inherits Note {
+    font-weight: 500;
+}
+export component Heading inherits Text {
+    color: Theme.ink;
+    font-size: 18px;
+    font-weight: 700;
+    wrap: word-wrap;
+}
+export component Card inherits Rectangle {
+    min-height: card-content.min-height;
+    vertical-stretch: 0;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.panel;
+    card-content := VerticalLayout {
+        padding: 20px;
+        spacing: 16px;
+        @children
+    }
+}
+export component TapCard inherits Rectangle {
+    min-height: tap-content.min-height;
+    vertical-stretch: 0;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.line;
+    tap-content := HorizontalLayout {
+        padding: 20px;
+        spacing: 12px;
+        VerticalLayout { horizontal-stretch: 1; @children }
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 18px;
+                height: 18px;
+                source: @image-url("icons/caret-right.svg");
+                colorize: Theme.dim;
+                accessible-role: none;
+            }
+        }
+    }
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+    // Pressed while the pointer is down. Focus stays with the toolkit's own
+    // pointer handling, so a card never keeps the pressed colour after a tap.
+    background: root.enabled && tapped.pressed ? Theme.pane : Theme.panel;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: tap-keys;
+    tap-keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            reject
+        }
+    }
+    tapped := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Action inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> show-icon: false;
+    in property <bool> show-label: true;
+    in property <bool> enabled: true;
+    in property <bool> solid: false;
+    in property <bool> leading: false;
+    in property <bool> quiet: false;
+    in property <length> horizontal-padding: 18px;
+    callback clicked;
+    min-height: 44px;
+    min-width: max(44px, action-content.min-width);
+    vertical-stretch: 0;
+    border-radius: 8px;
+    background: !root.enabled ? (root.solid ? Theme.pane : Theme.base) : root.solid ? Theme.ink : hit.pressed ? Theme.raised : root.quiet ? transparent : Theme.pane;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: keys;
+    action-content := HorizontalLayout {
+        alignment: root.leading ? start : center;
+        padding-left: root.horizontal-padding;
+        padding-right: root.horizontal-padding;
+        spacing: 4px;
+        if root.show-icon : Rectangle {
+            width: 16px;
+            Image {
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                colorize: root.enabled ? Theme.dim : Theme.faint;
+                accessible-role: none;
+            }
+        }
+        if root.show-label : Text {
+            text: root.label;
+            color: !root.enabled ? Theme.faint : root.solid ? Theme.panel : root.quiet ? Theme.dim : Theme.ink;
+            font-size: 16px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            reject
+        }
+    }
+    hit := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Chip inherits Action {
+    min-height: 44px;
+    horizontal-padding: 11px;
+    border-radius: 22px;
+    horizontal-stretch: 0;
+}
+
+// Provider List precedent: leading label, 24px trailing slot and a 53px row.
+export component SettingsRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> disclosure: true;
+    in property <bool> information-only: false;
+    in property <bool> external-link: false;
+    in property <string> trailing-status;
+    callback clicked;
+    min-height: 53px;
+    max-height: 53px;
+    vertical-stretch: 0;
+    background: root.enabled && !root.information-only && hit.pressed ? Theme.pane : transparent;
+    forward-focus: keys;
+    if !root.information-only : Rectangle {
+        accessible-role: button;
+        accessible-label: root.label;
+        accessible-enabled: root.enabled;
+        accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    }
+    HorizontalLayout {
+        spacing: 24px;
+        Text {
+            text: root.label;
+            color: root.enabled ? Theme.ink : Theme.dim;
+            font-size: 18px;
+            font-weight: 700;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if root.trailing-status != "" : Text {
+            text: root.trailing-status;
+            color: Theme.dim;
+            font-size: 16px;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+        if root.disclosure : Rectangle {
+            width: 24px;
+            Image {
+                width: 24px;
+                height: 24px;
+                y: (parent.height - self.height) / 2;
+                source: root.external-link ? @image-url("icons/arrow-up-right.svg") : @image-url("icons/caret-right.svg");
+                colorize: Theme.dim;
+                accessible-role: none;
+            }
+        }
+    }
+    keys := FocusScope {
+        enabled: root.enabled && !root.information-only;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            reject
+        }
+    }
+    hit := TouchArea {
+        enabled: root.enabled && !root.information-only;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SettingsDivider inherits Rectangle {
+    min-height: 1px;
+    max-height: 1px;
+    background: Theme.line;
+    vertical-stretch: 0;
+}
+
+export component CliSetupActions inherits VerticalLayout {
+    spacing: 12px;
+    Rectangle {
+        min-height: 48px;
+        vertical-stretch: 0;
+        border-radius: 8px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.line;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 12px;
+            Note { text: "설치 명령어"; vertical-alignment: center; horizontal-stretch: 1; }
+            Action { label: "복사"; horizontal-stretch: 0; quiet: true; }
+        }
+    }
+    Action { label: "설치 확인"; }
+}
+
+export component Minutes inherits Rectangle {
+    in-out property <string> text <=> field.text;
+    in property <bool> editor-style: false;
+    min-height: 48px;
+    min-width: 66px;
+    vertical-stretch: 0;
+    border-radius: 12px;
+    background: field.has-focus ? Theme.base : Theme.panel;
+    border-width: 1px;
+    border-color: Theme.line;
+    forward-focus: field;
+    field := TextInput {
+        x: 16px;
+        y: 12px;
+        width: max(1px, unit.x - self.x - 4px);
+        height: parent.height - 24px;
+        color: Theme.ink;
+        font-size: 16px;
+        font-weight: root.editor-style ? 500 : 400;
+        single-line: true;
+        input-type: number;
+        vertical-alignment: center;
+        selection-background-color: #DCE0F1;
+        selection-foreground-color: Theme.ink;
+        accessible-label: "사용할 시간(분)";
+    }
+    if field.text == "" : Text {
+        x: 16px;
+        y: 12px;
+        height: parent.height - 24px;
+        text: "0";
+        font-size: 16px;
+        font-weight: root.editor-style ? 500 : 400;
+        color: Theme.faint;
+        vertical-alignment: center;
+    }
+    unit := Text {
+        x: parent.width - 16px - self.width;
+        y: 12px;
+        width: self.preferred-width;
+        height: parent.height - 24px;
+        text: "분";
+        color: Theme.dim;
+        font-size: root.editor-style ? 16px : 13px;
+        font-weight: root.editor-style ? 500 : 400;
+        vertical-alignment: center;
+    }
+}
+
+export enum TargetKind { android, dns, url, cli }
+export struct TargetRow { name: string, kind: TargetKind }
+
+export component OpenTargetRow inherits HorizontalLayout {
+    in property <TargetRow> item;
+    alignment: start;
+    spacing: 10px;
+    min-height: 24px;
+    Rectangle {
+        width: 20px;
+        // Align with the first label line even if a long URL wraps.
+        Image {
+            width: 20px;
+            height: 20px;
+            y: (min(parent.height, 24px) - self.height) / 2 + (root.item.kind == TargetKind.android ? 0px : 1px);
+            source: root.item.kind == TargetKind.android ? @image-url("icons/android-logo.svg") :
+                root.item.kind == TargetKind.dns ? @image-url("icons/hard-drives.svg") :
+                root.item.kind == TargetKind.url ? @image-url("icons/link.svg") : @image-url("icons/terminal.svg");
+            colorize: Theme.dim;
+            accessible-role: none;
+        }
+    }
+    OpenCardText {
+        text: root.item.name;
+        color: Theme.ink;
+        wrap: char-wrap;
+        vertical-alignment: center;
+        accessible-label: (root.item.kind == TargetKind.android ? "안드로이드 앱, " :
+            root.item.kind == TargetKind.dns ? "DNS, " :
+            root.item.kind == TargetKind.url ? "URL, " : "명령줄, ") + root.item.name;
+    }
+}

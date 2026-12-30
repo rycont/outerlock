@@ -1,0 +1,555 @@
+use crate::model::{LockState, now_ms};
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
+
+pub const ORIGIN: &str = "https://outerlock.rycont.workers.dev";
+
+#[derive(Debug, Clone, Copy)]
+pub enum Error {
+    Network,
+    Malformed,
+    Http(u16),
+    Credentials,
+    Store,
+}
+
+pub struct Api(ureq::Agent, String);
+#[derive(Deserialize)]
+pub struct LoginOptions {
+    pub flow_id: String,
+    pub public_key: Value,
+    pub expires_at: u64,
+}
+const SESSION_TTL_SECONDS: u64 = 2_592_000;
+const FLOW_COOKIE: &str = "__Host-outerlock-passkey-flow";
+const SESSION_COOKIE: &str = "__Host-outerlock-session";
+const CHALLENGE_TTL_MS: u64 = 110_000;
+struct ZeroizingString(Zeroizing<String>);
+impl<'de> Deserialize<'de> for ZeroizingString {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Self(Zeroizing::new(String::deserialize(d)?)))
+    }
+}
+pub struct AccessToken {
+    raw: Zeroizing<String>,
+    expires: Instant,
+    expires_at: u64,
+}
+impl AccessToken {
+    pub fn fresh(&self) -> bool {
+        self.expires > Instant::now() && now_ms().is_some_and(|now| now < self.expires_at)
+    }
+    pub fn restore(raw: &str) -> Result<Self, Error> {
+        let saved: StoredSession = serde_json::from_str(raw).map_err(|_| Error::Credentials)?;
+        Self::from_session(saved, now_ms().ok_or(Error::Store)?)
+    }
+    fn from_session(saved: StoredSession, now: u64) -> Result<Self, Error> {
+        let remaining = saved
+            .expires_at
+            .checked_sub(now)
+            .ok_or(Error::Credentials)?;
+        if remaining == 0
+            || remaining > SESSION_TTL_SECONDS * 1000
+            || !valid_access(&saved.access_token.0)
+        {
+            return Err(Error::Credentials);
+        }
+        Ok(Self {
+            raw: saved.access_token.0,
+            expires: Instant::now() + Duration::from_millis(remaining),
+            expires_at: saved.expires_at,
+        })
+    }
+    pub fn serialize(&self) -> Result<Zeroizing<String>, Error> {
+        #[derive(serde::Serialize)]
+        struct Session<'a> {
+            access_token: &'a str,
+            expires_at: u64,
+        }
+        serde_json::to_string(&Session {
+            access_token: self.raw.as_str(),
+            expires_at: self.expires_at,
+        })
+        .map(Zeroizing::new)
+        .map_err(|_| Error::Store)
+    }
+}
+#[derive(Deserialize)]
+struct StoredSession {
+    access_token: ZeroizingString,
+    expires_at: u64,
+}
+/// GET /unlock 한 번의 답. 열린 창은 `open`이 그대로 들고 있다.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnlockView {
+    pub rate: u8,
+    #[serde(flatten)]
+    pub open: crate::model::OpenPolicy,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnlockReply {
+    pub until: u64,
+    pub rate: u8,
+}
+#[derive(Deserialize)]
+struct Bank {
+    balance_seconds: i64,
+}
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LockTiming {
+    locked: bool,
+    remaining_ms: Option<u64>,
+}
+
+impl Api {
+    pub fn new() -> Self {
+        Self::with_timeout(Duration::from_secs(6))
+    }
+    pub fn with_timeout(timeout: Duration) -> Self {
+        let config = ureq::Agent::config_builder()
+            .max_redirects(0)
+            .timeout_global(Some(timeout))
+            .http_status_as_error(false)
+            .build();
+        Self(config.into(), ORIGIN.to_owned())
+    }
+    /// A client for a test server instead of the production origin.
+    #[cfg(test)]
+    pub fn at(base: impl Into<String>) -> Self {
+        let mut api = Self::with_timeout(Duration::from_secs(2));
+        api.1 = base.into();
+        api
+    }
+    fn http(
+        &self,
+        path: &str,
+        bearer: Option<&AccessToken>,
+        data: Option<Value>,
+    ) -> Result<(u16, String), Error> {
+        self.http_scoped(path, bearer, data, None)
+    }
+    fn http_scoped(
+        &self,
+        path: &str,
+        bearer: Option<&AccessToken>,
+        data: Option<Value>,
+        installation: Option<&str>,
+    ) -> Result<(u16, String), Error> {
+        if installation.is_some_and(|id| !opaque_id(id)) {
+            return Err(Error::Credentials);
+        }
+        let url = format!("{}{path}", self.1);
+        let header = bearer.map(|token| Zeroizing::new(format!("Bearer {}", token.raw.as_str())));
+        let mut r = if let Some(data) = data {
+            let mut builder = self
+                .0
+                .post(&url)
+                .header("accept", "application/json")
+                .header("cache-control", "no-cache");
+            if let Some(h) = &header {
+                builder = builder.header("authorization", h.as_str());
+            }
+            if let Some(id) = installation {
+                builder = builder.header("X-Outerlock-Installation", id);
+            }
+            builder.send_json(data)
+        } else {
+            let mut builder = self
+                .0
+                .get(&url)
+                .header("accept", "application/json")
+                .header("cache-control", "no-cache");
+            if let Some(h) = &header {
+                builder = builder.header("authorization", h.as_str());
+            }
+            if let Some(id) = installation {
+                builder = builder.header("X-Outerlock-Installation", id);
+            }
+            builder.call()
+        }
+        .map_err(|_| Error::Network)?;
+        let status = r.status().as_u16();
+        let raw = r
+            .body_mut()
+            .with_config()
+            .limit(262_144)
+            .read_to_string()
+            .map_err(|_| Error::Malformed)?;
+        Ok((status, raw))
+    }
+    fn decode<T: DeserializeOwned>((status, raw): (u16, String)) -> Result<T, Error> {
+        if !(200..=299).contains(&status) {
+            return Err(Error::Http(status));
+        }
+        serde_json::from_str(&raw).map_err(|_| Error::Malformed)
+    }
+    fn get<T: DeserializeOwned>(&self, path: &str, token: &AccessToken) -> Result<T, Error> {
+        Self::decode(self.http(path, Some(token), None)?)
+    }
+    fn post<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        token: &AccessToken,
+        data: Value,
+    ) -> Result<T, Error> {
+        Self::decode(self.http(path, Some(token), Some(data))?)
+    }
+    pub fn lock_state(&self) -> Result<LockState, Error> {
+        let (status, raw) = self.http("/locked", None, None)?;
+        if status != 200 {
+            return Err(Error::Http(status));
+        }
+        LockState::decode(&raw).ok_or(Error::Malformed)
+    }
+    #[cfg(target_os = "android")]
+    pub fn lock_deadline(&self) -> Result<Option<u64>, Error> {
+        let t: LockTiming = Self::decode(self.http("/lock", None, None)?)?;
+        Ok(t.remaining_ms
+            .filter(|ms| !t.locked && *ms > 0 && *ms <= 31_536_000_000))
+    }
+    /// 잠금이 바뀌면 서버가 밀어 준다. 연결이 끊기면 조용히 돌아와 다시 붙는다.
+    #[cfg(not(target_os = "android"))]
+    pub fn stream_lock_changes(&self, on_change: impl Fn()) -> Result<(), Error> {
+        let mut response = self
+            .0
+            .get(&format!("{}/locked/changes", self.1))
+            .header("accept", "text/event-stream")
+            .header("cache-control", "no-cache")
+            .call()
+            .map_err(|_| Error::Network)?;
+        let mut reader = std::io::BufReader::new(response.body_mut().as_reader());
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match std::io::BufRead::read_line(&mut reader, &mut line) {
+                Ok(0) => return Ok(()),
+                Ok(_) => {
+                    if line.starts_with("data:") || line.starts_with("event:") {
+                        on_change();
+                    }
+                }
+                Err(_) => return Err(Error::Network),
+            }
+        }
+    }
+
+    /// 잠금 화면의 한 번의 읽기: 지금 열려 있는지, 언제 다시 잠기는지, 지금 열면 얼마인지.
+    pub fn unlock_view(&self, token: &AccessToken) -> Result<UnlockView, Error> {
+        self.get("/unlock", token)
+    }
+    /// 기능 상태는 이름 하나로 읽는다. 지금은 social-mode 하나다.
+    pub fn feature_state(&self, token: &AccessToken, name: &str) -> Result<bool, Error> {
+        #[derive(Deserialize)]
+        struct State {
+            enabled: bool,
+        }
+        Ok(self
+            .get::<State>(&format!("/feature-state/{name}"), token)?
+            .enabled)
+    }
+    /// 메서드가 상태 변경이다: DELETE는 기능을 끈다.
+    pub fn feature_off(&self, token: &AccessToken, name: &str) -> Result<(), Error> {
+        let url = format!("{}/feature-state/{name}", self.1);
+        let header = Zeroizing::new(format!("Bearer {}", token.raw.as_str()));
+        let response = self
+            .0
+            .delete(&url)
+            .header("accept", "application/json")
+            .header("authorization", header.as_str())
+            .header("cache-control", "no-cache")
+            .call()
+            .map_err(|_| Error::Network)?;
+        let status = response.status().as_u16();
+        if !(200..=299).contains(&status) {
+            return Err(Error::Http(status));
+        }
+        Ok(())
+    }
+    /// 지금 잠그기: 미래가 아닌 종료 시각을 보내면 서버가 세션을 닫는다. 요금은 쓰이지 않는다.
+    pub fn lock_now(&self, token: &AccessToken) -> Result<bool, Error> {
+        self.lock_now_at(&format!("{}/unlock", self.1), token)
+    }
+    fn lock_now_at(&self, url: &str, token: &AccessToken) -> Result<bool, Error> {
+        #[derive(Deserialize)]
+        struct Reply {
+            locked: bool,
+            changed: bool,
+        }
+        // 서버 시계가 조금 앞서도 "미래 아님"이 되도록 1초 과거로 보낸다.
+        let until = now_ms().ok_or(Error::Store)?.saturating_sub(1_000);
+        let header = Zeroizing::new(format!("Bearer {}", token.raw.as_str()));
+        let mut response = self
+            .0
+            .post(url)
+            .header("accept", "application/json")
+            .header("authorization", header.as_str())
+            .header("cache-control", "no-cache")
+            .send_json(json!({"until": until, "rate": 1}))
+            .map_err(|_| Error::Network)?;
+        let status = response.status().as_u16();
+        let raw = response
+            .body_mut()
+            .with_config()
+            .limit(4096)
+            .read_to_string()
+            .map_err(|_| Error::Malformed)?;
+        let reply: Reply = Self::decode((status, raw))?;
+        if !reply.locked {
+            return Err(Error::Malformed);
+        }
+        Ok(reply.changed)
+    }
+    fn post_public(
+        &self,
+        path: &str,
+        cookie: Option<&str>,
+        data: Value,
+    ) -> Result<(u16, String, Vec<String>), Error> {
+        let url = format!("{}{path}", self.1);
+        let mut builder = self
+            .0
+            .post(&url)
+            .header("accept", "application/json")
+            .header("cache-control", "no-cache")
+            .header("origin", ORIGIN);
+        if let Some(cookie) = cookie {
+            builder = builder.header("cookie", cookie);
+        }
+        let mut r = builder.send_json(data).map_err(|_| Error::Network)?;
+        let status = r.status().as_u16();
+        let cookies = r
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .map(str::to_owned)
+            .collect();
+        let raw = r
+            .body_mut()
+            .with_config()
+            .limit(262_144)
+            .read_to_string()
+            .map_err(|_| Error::Malformed)?;
+        Ok((status, raw, cookies))
+    }
+    pub fn login_options(&self) -> Result<LoginOptions, Error> {
+        let started = now_ms().ok_or(Error::Store)?;
+        let (status, raw, cookies) =
+            self.post_public("/auth/passkeys/login/options", None, json!({}))?;
+        if !(200..=299).contains(&status) {
+            return Err(Error::Http(status));
+        }
+        let public_key: Value = serde_json::from_str(&raw).map_err(|_| Error::Malformed)?;
+        if !public_key.is_object() {
+            return Err(Error::Malformed);
+        }
+        let flow_id = cookies
+            .iter()
+            .find_map(|cookie| cookie_value(cookie, FLOW_COOKIE))
+            .ok_or(Error::Credentials)?;
+        Ok(LoginOptions {
+            flow_id,
+            public_key,
+            expires_at: started + CHALLENGE_TTL_MS,
+        })
+    }
+    pub fn verify_login(&self, flow_id: &str, assertion: Value) -> Result<AccessToken, Error> {
+        let started = now_ms().ok_or(Error::Store)?;
+        let cookie = format!("{FLOW_COOKIE}={flow_id}");
+        let (status, _, cookies) =
+            self.post_public("/auth/passkeys/login/verify", Some(&cookie), assertion)?;
+        if !(200..=299).contains(&status) {
+            return Err(Error::Http(status));
+        }
+        let session = cookies
+            .iter()
+            .find_map(|cookie| cookie_value(cookie, SESSION_COOKIE))
+            .ok_or(Error::Credentials)?;
+        let saved = StoredSession {
+            access_token: ZeroizingString(Zeroizing::new(session)),
+            expires_at: started + SESSION_TTL_SECONDS * 1000,
+        };
+        AccessToken::from_session(saved, now_ms().ok_or(Error::Store)?)
+    }
+    pub fn balance(&self, token: &AccessToken) -> Result<i64, Error> {
+        Ok(self.get::<Bank>("/bank/summary", token)?.balance_seconds)
+    }
+    pub fn unlock(
+        &self,
+        token: &AccessToken,
+        minutes: u32,
+        rate: u8,
+    ) -> Result<UnlockReply, Error> {
+        let (until, body) = unlock_until(minutes, rate)?;
+        let reply: UnlockReply = self.post("/unlock", token, body)?;
+        if reply.until != until || reply.rate != rate {
+            return Err(Error::Malformed);
+        }
+        Ok(reply)
+    }
+}
+
+fn unlock_until(minutes: u32, rate: u8) -> Result<(u64, Value), Error> {
+    if !(1..=525_600).contains(&minutes) || !(1..=2).contains(&rate) {
+        return Err(Error::Malformed);
+    }
+    let until = now_ms()
+        .and_then(|now| now.checked_add(u64::from(minutes) * 60_000))
+        .ok_or(Error::Malformed)?;
+    Ok((until, json!({"until": until, "rate": rate})))
+}
+fn cookie_value(header: &str, name: &str) -> Option<String> {
+    let value = header.split(';').next()?.trim();
+    let value = value.strip_prefix(&format!("{name}="))?;
+    (!value.is_empty()
+        && value.len() <= 128
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+    .then(|| value.to_owned())
+}
+/// Installation ids travel in a header, so they stay inside this alphabet.
+fn opaque_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn valid_access(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 2048
+        && value.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'+' | b'/' | b'=')
+        })
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader, Write},
+        net::TcpListener,
+    };
+
+    fn token() -> AccessToken {
+        AccessToken {
+            raw: Zeroizing::new("test-owner".into()),
+            expires: Instant::now() + Duration::from_secs(60),
+            expires_at: now_ms().unwrap() + 60_000,
+        }
+    }
+
+    /// 요청 줄, 헤더, 본문.
+    type Captured = (String, std::collections::BTreeMap<String, String>, String);
+    /// One request on a throwaway listener; returns the base url and the capture.
+    fn once(
+        status: &'static str,
+        body: &'static str,
+    ) -> (String, std::sync::mpsc::Receiver<Captured>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let mut headers = std::collections::BTreeMap::new();
+            loop {
+                let mut header = String::new();
+                assert_ne!(reader.read_line(&mut header).unwrap(), 0);
+                if header == "\r\n" {
+                    break;
+                }
+                let (key, value) = header.split_once(':').unwrap();
+                headers.insert(key.to_ascii_lowercase(), value.trim().to_owned());
+            }
+            let length = headers
+                .get("content-length")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(0);
+            let mut sent = vec![0u8; length];
+            std::io::Read::read_exact(&mut reader, &mut sent).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            let _ = tx.send((
+                line.trim_end().to_owned(),
+                headers,
+                String::from_utf8(sent).unwrap(),
+            ));
+        });
+        (url, rx)
+    }
+
+    #[test]
+    fn lock_now_posts_an_end_time_that_is_not_in_the_future() {
+        let (url, requests) = once("200 OK", r#"{"locked":true,"changed":true}"#);
+        let api = Api::with_timeout(Duration::from_secs(2));
+        assert!(api.lock_now_at(&format!("{url}/unlock"), &token()).unwrap());
+        let (line, headers, body) = requests.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(line, "POST /unlock HTTP/1.1");
+        assert_eq!(
+            headers.get("authorization").map(String::as_str),
+            Some("Bearer test-owner")
+        );
+        assert!(!headers.contains_key("if-match"));
+        let sent: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(sent["rate"], 1);
+        let until = sent["until"].as_u64().unwrap();
+        assert!(until < now_ms().unwrap());
+    }
+
+    #[test]
+    fn lock_now_refuses_a_reply_that_is_not_locked() {
+        let (url, _requests) = once("200 OK", r#"{"locked":false,"changed":false}"#);
+        let api = Api::with_timeout(Duration::from_secs(2));
+        assert!(matches!(
+            api.lock_now_at(&format!("{url}/unlock"), &token()),
+            Err(Error::Malformed)
+        ));
+    }
+
+    #[test]
+    fn the_unlock_view_reads_the_window_and_the_price() {
+        let body = r#"{"locked":true,"relockAt":34,"remainingMs":22,"rate":1,"fullOpenUntil":34,"targets":[],"asOf":12}"#;
+        let view: UnlockView = serde_json::from_str(body).unwrap();
+        assert_eq!(view.rate, 1);
+        assert_eq!(view.open.active(false, |_| None), Some((34, 22, Vec::new())));
+    }
+}
+#[cfg(test)]
+mod owner_session_tests {
+    use super::*;
+    #[test]
+    fn session_storage_does_not_extend_expiration() {
+        let expiry = now_ms().unwrap() + 60_000;
+        let raw = json!({"access_token":"test-owner", "expires_at":expiry}).to_string();
+        let restored = AccessToken::restore(&raw).unwrap();
+        assert!(restored.fresh());
+        assert_eq!(restored.expires_at, expiry);
+        assert_eq!(
+            serde_json::from_str::<Value>(&restored.serialize().unwrap()).unwrap()["expires_at"],
+            expiry
+        );
+        let expired = json!({"access_token":"test-owner", "expires_at":1}).to_string();
+        assert!(matches!(
+            AccessToken::restore(&expired),
+            Err(Error::Credentials)
+        ));
+    }
+}

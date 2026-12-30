@@ -1,0 +1,24 @@
+name: Outerlock verification (candidate)
+# Server-side checks only. The clients are compiled, linted and tested locally
+# before a push, and the Android shell replacement is verified locally too.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: outerlock-verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  workers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.24.0'
+      - run: node --version && npm --version
+      - name: Build all three Workers with fixture bindings; run tests
+        run: bash ci/worker-build workers-fixture

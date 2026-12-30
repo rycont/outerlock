@@ -1,0 +1,47 @@
+[package]
+name = "outerlock-slint"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+
+[lib]
+name = "outerlock"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "outerlock"
+path = "src/main.rs"
+
+[features]
+diagnostic-runtime = []
+
+[dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", features = ["json"] }
+zeroize = "1"
+uuid = { version = "1", features = ["v4"] }
+serde_json_canonicalizer = "0.4.1"
+sha2 = "0.11.3"
+base64 = "0.22.1"
+slint-kit = "=0.9.0"
+getrandom = "0.4.4"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "accessibility", "backend-winit", "renderer-software", "software-renderer-systemfonts"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "accessibility", "backend-android-activity-06", "renderer-software", "software-renderer-systemfonts"] }
+jni = "0.21"
+
+[build-dependencies]
+slint-kit-build = "=0.9.0"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 8

@@ -1,0 +1,23 @@
+# secrets
+*.keystore
+*.jks
+local.properties
+.env*
+.dev.vars
+*.secret
+# build output
+node_modules/
+dist/
+.wrangler/
+app/.gradle/
+app/.kotlin/
+app/build/
+app/app/build/
+*.apk
+*.keystore
+local.properties
+build/
+
+# Worker runtime config and generated builds; commit templates only
+/workers/*/cloudflare.config.ts
+.cloudflare/

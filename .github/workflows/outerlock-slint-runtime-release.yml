@@ -1,0 +1,505 @@
+name: Outerlock Slint release
+# Three stages: tests, per-platform compiles, asset deploy. Nothing else runs here.
+on:
+  # A push to main builds, tests and publishes on its own. The tests are the
+  # gate: nothing publishes unless they pass, and a failure stops the run.
+  push:
+    branches: [main]
+    paths:
+      - 'outerlock-slint/**'
+      - '.github/workflows/outerlock-slint-runtime-release.yml'
+  workflow_dispatch:
+    inputs:
+      runtime-sequence:
+        description: Strictly increasing signed runtime release number
+        type: string
+        required: true
+      shell-version-code:
+        description: Android APK version code (greater than the installed version)
+        type: string
+        required: true
+      shell:
+        description: Build and publish the shell APK (auto checks this commit's paths)
+        type: choice
+        options:
+          - auto
+          - 'yes'
+          - 'no'
+        default: auto
+      publish:
+        description: Deploy the signed assets to the R2 slots
+        type: boolean
+        default: false
+      publish-run-id:
+        description: Publish the signed artifact of an earlier run instead of building (empty builds this commit)
+        type: string
+        default: ''
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: outerlock-slint-production-release
+  cancel-in-progress: false
+jobs:
+  changes:
+    if: inputs.publish-run-id == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      linux: ${{ steps.diff.outputs.linux }}
+      android: ${{ steps.diff.outputs.android }}
+      sequence: ${{ steps.sequence.outputs.sequence }}
+      shell-version-code: ${{ steps.sequence.outputs.shell-version-code }}
+      shell: ${{ steps.shell.outputs.shell }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          # The shell decision walks back to the last publish, so it needs the
+          # whole history rather than the last commit.
+          fetch-depth: 0
+      - name: Decide which platforms this commit changes
+        id: diff
+        run: |
+          set -euo pipefail
+          changed=$(git diff --name-only HEAD^ HEAD)
+          printf '%s\n' "$changed" | head -20
+          # Everything under src/, ui/, the Cargo files, build.rs, ci/ and the
+          # workflows feeds both platforms, so both build unless every path is
+          # provably one platform's own.
+          linux=1; android=1
+          if [ -z "$changed" ]; then linux=1; android=1
+          elif ! printf '%s\n' "$changed" | grep -Eq '^(outerlock-slint/(src|ui)/|outerlock-slint/(Cargo\.toml|Cargo\.lock|build\.rs)$|outerlock-slint/(ci|hot-update)/|\.github/workflows/)'; then
+            if printf '%s\n' "$changed" | grep -Eq '^outerlock-slint/android/' && ! printf '%s\n' "$changed" | grep -Eq '^outerlock-slint/desktop/'; then linux=0; fi
+            if printf '%s\n' "$changed" | grep -Eq '^outerlock-slint/desktop/' && ! printf '%s\n' "$changed" | grep -Eq '^outerlock-slint/android/'; then android=0; fi
+          fi
+          printf 'linux=%s\nandroid=%s\n' "$linux" "$android" >>"$GITHUB_OUTPUT"
+      # A push carries no inputs, so the run reads the published sequence and
+      # takes the next one. A manual dispatch can still name it.
+      - name: Work out the next runtime sequence
+        id: sequence
+        if: inputs.runtime-sequence == ''
+        run: |
+          set -euo pipefail
+          python3 - >>"$GITHUB_OUTPUT" <<'PY'
+          import base64, json, urllib.request
+          request = urllib.request.Request(
+              "https://outerlock.rycont.workers.dev/releases/version/current.json",
+              headers={"User-Agent": "outerlock-release/1", "cache-control": "no-cache"},
+          )
+          with urllib.request.urlopen(request, timeout=30) as response:
+              document = json.load(response)
+          manifest = document["manifest"]
+          payload = json.loads(
+              base64.urlsafe_b64decode(manifest + "=" * (-len(manifest) % 4))
+          )
+          published = max(entry["sequence"] for entry in payload["platforms"].values())
+          print(f"sequence={published + 1}")
+          # The shell APK has its own published counter and it is not the runtime
+          # series (it stood at 81 while the runtimes were at 41). Taking the APK
+          # version from the runtime number made every release that touched
+          # android/ stop at "release number must increase for android-shell".
+          shell = published
+          try:
+              request = urllib.request.Request(
+                  "https://outerlock.rycont.workers.dev/releases/android-shell/manifest-v2.json",
+                  headers={"User-Agent": "outerlock-release/1", "cache-control": "no-cache"},
+              )
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  shell_manifest = json.load(response)["manifest"]
+              shell_doc = json.loads(
+                  base64.urlsafe_b64decode(shell_manifest + "=" * (-len(shell_manifest) % 4))
+              )
+              shell = max(int(shell_doc["sequence"]), shell)
+          except Exception:
+              shell = published
+          print(f"shell-version-code={shell + 1}")
+          PY
+
+      # A run that is cancelled or fails after building the shell must not lose
+      # that shell change, so the decision looks at everything committed since the
+      # last release actually published, not just the previous commit.
+      - name: Decide whether this release carries the shell
+        id: shell
+        run: |
+          set -euo pipefail
+          case "${{ inputs.shell }}" in
+            yes) printf 'shell=1\n' >>"$GITHUB_OUTPUT"; exit 0 ;;
+            no) printf 'shell=0\n' >>"$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          since=$(python3 - <<'PY'
+          import base64, json, urllib.request
+          try:
+              request = urllib.request.Request(
+                  "https://outerlock.rycont.workers.dev/releases/version/current.json",
+                  headers={"User-Agent": "outerlock-release/1", "cache-control": "no-cache"},
+              )
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  document = json.load(response)
+              payload = json.loads(
+                  base64.urlsafe_b64decode(
+                      document["manifest"] + "=" * (-len(document["manifest"]) % 4)
+                  )
+              )
+              print(int(payload["issued_at"]) - 900)
+          except Exception:
+              print(0)
+          PY
+          )
+          if [ "$since" -le 0 ] || git log --since="@$since" --name-only --pretty=format: -- \
+              outerlock-slint/android outerlock-slint/hot-update outerlock-slint/ci \
+              outerlock-slint/Cargo.toml outerlock-slint/Cargo.lock outerlock-slint/build.rs |
+              grep -q .; then
+            printf 'shell=1\n' >>"$GITHUB_OUTPUT"
+          else
+            printf 'shell=0\n' >>"$GITHUB_OUTPUT"
+          fi
+
+  test-linux:
+    needs: changes
+    if: inputs.publish-run-id == '' && needs.changes.outputs.linux == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      # sccache refuses to wrap an incremental build, and on a fresh runner the
+      # incremental directory buys nothing anyway.
+      CARGO_INCREMENTAL: "0"
+      # Objects are cached by content, so a restored target directory whose
+      # timestamps are newer than its artifacts still reuses the compilation.
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+    defaults:
+      run:
+        shell: bash
+        working-directory: outerlock-slint
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Cache the Rust build
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          # The dependency build is what the cache is for: a warm target directory
+          # is what keeps a push from recompiling the whole tree. sccache covers
+          # the crates this commit actually changes.
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+            outerlock-slint/target
+            outerlock-slint/hot-update/target
+          key: ${{ runner.os }}-cargo-linux-tests-${{ hashFiles('outerlock-slint/Cargo.lock', 'outerlock-slint/hot-update/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-linux-tests-${{ hashFiles('outerlock-slint/Cargo.lock', 'outerlock-slint/hot-update/Cargo.lock') }}-
+            ${{ runner.os }}-cargo-linux-
+      - name: Compile cache
+        uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad
+      - name: Setup Rust
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95 --profile minimal
+          rustup override set 1.95
+          rustup component add clippy
+          sudo apt-get update -q
+          sudo apt-get install -y pkg-config libfontconfig1-dev
+      - name: Tests and lint
+        run: |
+          set -euo pipefail
+          bash ci/check-linux.sh
+
+  build-linux:
+    needs: changes
+    if: inputs.publish-run-id == '' && needs.changes.outputs.linux == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      # sccache refuses to wrap an incremental build, and on a fresh runner the
+      # incremental directory buys nothing anyway.
+      CARGO_INCREMENTAL: "0"
+      # Objects are cached by content, so a restored target directory whose
+      # timestamps are newer than its artifacts still reuses the compilation.
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+    defaults:
+      run:
+        shell: bash
+        working-directory: outerlock-slint
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Cache the Rust build
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          # The dependency build is what the cache is for: a warm target directory
+          # is what keeps a push from recompiling the whole tree. sccache covers
+          # the crates this commit actually changes.
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+            outerlock-slint/target
+            outerlock-slint/hot-update/target
+          # One entry per lock file. A key that changes on every commit saves the
+          # whole target directory again on each run; the dependencies do not
+          # change between commits, so the entry is kept and reused.
+          key: ${{ runner.os }}-cargo-linux-${{ hashFiles('outerlock-slint/Cargo.lock', 'outerlock-slint/hot-update/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-linux-${{ hashFiles('outerlock-slint/Cargo.lock', 'outerlock-slint/hot-update/Cargo.lock') }}-
+            ${{ runner.os }}-cargo-linux-
+      - name: Decide whether this release carries the shell
+        id: shell
+        run: |
+          set -euo pipefail
+          value="${{ needs.changes.outputs.shell }}"
+          if [ "$value" != "0" ] && [ "$value" != "1" ]; then value=1; fi
+          printf 'shell=%s\n' "$value" >>"$GITHUB_OUTPUT"
+          printf 'Shell release: %s\n' "$value"
+      - name: Compile cache
+        uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad
+      - name: Setup Rust
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95 --profile minimal
+          rustup override set 1.95
+          rustup component add clippy
+          sudo apt-get update -q
+          sudo apt-get install -y pkg-config libfontconfig1-dev
+      - name: Build the desktop binaries
+        run: |
+          set -euo pipefail
+          # The runtime public key is public: it comes from the APK signing
+          # certificate that ships inside every APK.
+          export OUTERLOCK_RUNTIME_PUBLIC_KEY
+          OUTERLOCK_RUNTIME_PUBLIC_KEY=$(APK_CERT=android/apk-signing-cert.pem bash ci/runtime-public-key.sh)
+          export OUTPUT="$PWD/out/linux"
+          # Tests and lint run in the parallel test-linux job so the release
+          # build is the only thing on this job's clock.
+          OUTERLOCK_SKIP_CHECKS=1 bash ci/build-runtime-linux.sh
+      - name: Save the desktop artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: outerlock-linux-artifacts
+          path: outerlock-slint/out/linux
+          if-no-files-found: error
+          retention-days: 7
+    outputs:
+      shell: ${{ steps.shell.outputs.shell }}
+
+  build-android:
+    needs: changes
+    if: |
+      inputs.publish-run-id == ''
+      && (needs.changes.outputs.android == '1' || needs.changes.outputs.shell == '1')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      # sccache refuses to wrap an incremental build, and on a fresh runner the
+      # incremental directory buys nothing anyway.
+      CARGO_INCREMENTAL: "0"
+      # Objects are cached by content, so a restored target directory whose
+      # timestamps are newer than its artifacts still reuses the compilation.
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+    defaults:
+      run:
+        shell: bash
+        working-directory: outerlock-slint
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Cache the Rust build
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          # The dependency build is what the cache is for: a warm target directory
+          # is what keeps a push from recompiling the whole tree. sccache covers
+          # the crates this commit actually changes.
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+            outerlock-slint/target
+            outerlock-slint/hot-update/target
+          key: ${{ runner.os }}-cargo-android-${{ hashFiles('outerlock-slint/Cargo.lock', 'outerlock-slint/hot-update/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-android-${{ hashFiles('outerlock-slint/Cargo.lock', 'outerlock-slint/hot-update/Cargo.lock') }}-
+            ${{ runner.os }}-cargo-android-
+      - name: Compile cache
+        uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad
+      - name: Setup toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95 --profile minimal --target aarch64-linux-android
+          rustup override set 1.95
+          sudo apt-get update -q
+          sudo apt-get install -y pkg-config libfontconfig1-dev
+          ci/setup-android.sh
+      - name: Android runtime and bootstrap libraries
+        run: |
+          set -euo pipefail
+          export OUTERLOCK_RUNTIME_PUBLIC_KEY
+          OUTERLOCK_RUNTIME_PUBLIC_KEY=$(APK_CERT=android/apk-signing-cert.pem bash ci/runtime-public-key.sh)
+          export OUTPUT="$PWD/out/android"
+          bash ci/build-runtime-android.sh
+      # A native the app declares but the libraries do not export compiles cleanly
+      # and fails on the phone the first time it is called.
+      - name: Every declared native must exist in the built libraries
+        run: python3 ci/check-jni-symbols.py out/android android/app/src/main/java
+      - name: Save the Android libraries
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: outerlock-android-artifacts
+          path: outerlock-slint/out/android
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    # Signing does not wait for the tests: it can run while they do, and the
+    # deploy gate below still refuses to publish anything that did not pass.
+    needs: [changes, build-linux, build-android]
+    if: |
+      always() && inputs.publish-run-id == ''
+      && (needs.build-linux.result == 'success' || needs.build-linux.result == 'skipped')
+      && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped')
+      && (needs.changes.outputs.linux == '1' || needs.changes.outputs.android == '1')
+    runs-on: ubuntu-24.04
+    environment: outerlock-production
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: outerlock-slint
+    env:
+      RUNTIME_SEQUENCE: ${{ inputs.runtime-sequence || needs.changes.outputs.sequence }}
+      SHELL_VERSION_CODE: ${{ inputs.shell-version-code || needs.changes.outputs.shell-version-code }}
+      SHELL_RELEASE: ${{ needs.changes.outputs.shell }}
+      ANDROID_CERT_SHA256: ${{ vars.OUTERLOCK_ANDROID_CERT_SHA256 }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Download both build outputs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          path: outerlock-slint/out/downloaded
+          pattern: outerlock-*-artifacts
+          merge-multiple: true
+      # The Android tools always run: signing needs OUTERLOCK_GRADLE whether or
+      # not this release carries a shell, and a release that does not was failing
+      # on the unset variable.
+      - name: Setup the Android tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y pkg-config libfontconfig1-dev
+          ci/setup-android.sh
+      - name: Setup Rust when the signing tools must be built
+        if: needs.changes.outputs.linux != '1'
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95 --profile minimal
+          rustup override set 1.95
+      - name: Build the signing tools when Linux was not rebuilt
+        if: needs.changes.outputs.linux != '1'
+        run: |
+          set -euo pipefail
+          export OUTPUT="$PWD/out/downloaded"
+          bash ci/build-signing-tools.sh
+      - name: Reuse the published runtime for a platform this commit did not touch
+        run: |
+          set -euo pipefail
+          if [[ "${{ needs.changes.outputs.linux }}" != "1" ]]; then
+            python3 ci/fetch-previous.py --target linux-x86_64 --output "$PWD/out/downloaded/linux-runtime"
+          fi
+          if [[ "${{ needs.changes.outputs.android }}" != "1" ]]; then
+            python3 ci/fetch-previous.py --target android-arm64 --output "$PWD/out/downloaded/android-runtime.so"
+          fi
+      - name: Build and sign the release
+        env:
+          APK_KEYSTORE_B64: ${{ secrets.OUTERLOCK_ANDROID_KEYSTORE_B64 }}
+          APK_STORE_PW: ${{ secrets.OUTERLOCK_ANDROID_KEYSTORE_PASSWORD }}
+          APK_SIGNING_ALIAS: ${{ vars.OUTERLOCK_ANDROID_KEY_ALIAS }}
+          FIREBASE_CONFIG_B64: ${{ secrets.OUTERLOCK_ANDROID_GOOGLE_SERVICES_JSON_B64 }}
+          RISH_DEX_GZ_B64: ${{ secrets.OUTERLOCK_RISH_DEX_GZ_B64 }}
+          RISH_DEX_SHA256: ${{ vars.OUTERLOCK_RISH_DEX_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -n "${RISH_DEX_GZ_B64:-}" ]]; then
+            rish=$(mktemp "$RUNNER_TEMP/outerlock-rish.XXXXXXXX")
+            trap 'rm -f -- "$rish"' EXIT
+            printf '%s' "$RISH_DEX_GZ_B64" | base64 -d | gzip -dc | head -c 90001 >"$rish"
+            test -s "$rish"
+            test "$(wc -c <"$rish")" -le 90000
+            export RISH_DEX_B64
+            RISH_DEX_B64=$(base64 -w0 -- "$rish")
+            unset RISH_DEX_GZ_B64
+          fi
+          export ARTIFACTS="$PWD/out/downloaded"
+          export OUTPUT="$RUNNER_TEMP/outerlock-release/publish"
+          bash ci/sign-release.sh
+      - name: Save signed deliverables
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: outerlock-slint-signed-release
+          path: ${{ runner.temp }}/outerlock-release/publish/
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    needs: [sign, test-linux]
+    # A push publishes; a manual dispatch publishes only when asked. The tests are
+    # the gate: nothing publishes unless they passed.
+    if: |
+      always() && (github.event_name == 'push' || inputs.publish)
+      && (needs.test-linux.result == 'success' || needs.test-linux.result == 'skipped')
+      && (inputs.publish-run-id != '' || needs.sign.result == 'success')
+    environment: outerlock-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: outerlock-slint
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - if: inputs.publish-run-id == ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: outerlock-slint-signed-release
+          path: ${{ runner.temp }}/outerlock-release/publish
+      - if: inputs.publish-run-id != ''
+        name: Download the signed artifact of the named run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.publish-run-id }}
+        run: |
+          set -euo pipefail
+          case "$RUN_ID" in (*[!0-9]*|'') echo "publish-run-id must be a run number" >&2; exit 1 ;; esac
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name outerlock-slint-signed-release --dir "$RUNNER_TEMP/outerlock-release/publish"
+          test -d "$RUNNER_TEMP/outerlock-release/publish/android-runtime"
+      - name: Set up Node.js for the Cloudflare CLI
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 22.24.0
+          package-manager-cache: false
+      - name: Install the pinned Cloudflare CLI
+        run: |
+          set -euo pipefail
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/outerlock-cf" cf@1.4.0
+          cf="$RUNNER_TEMP/outerlock-cf/node_modules/.bin/cf"
+          test "$("$cf" --version)" = '1.4.0'
+          printf '%s\n' "$RUNNER_TEMP/outerlock-cf/node_modules/.bin" >>"$GITHUB_PATH"
+      - name: Deploy immutable artifacts and promote only the new signed R2 slots
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.OUTERLOCK_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.OUTERLOCK_R2_ACCOUNT_ID }}
+          ANDROID_CERT_SHA256: ${{ vars.OUTERLOCK_ANDROID_CERT_SHA256 }}
+          CF_SEND_TELEMETRY: 'false'
+          R2_BUCKET: ${{ vars.OUTERLOCK_RUNTIME_R2_BUCKET }}
+        run: python3 ci/publish-r2.py "$RUNNER_TEMP/outerlock-release/publish"

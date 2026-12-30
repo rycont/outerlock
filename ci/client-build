@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mode=${1:?mode}
+[[ "$mode" == verify || "$mode" == release ]]
+root=$PWD
+export CI=true
+unset OUTERLOCK_ANDROID_SIGNING_PASSWORD OUTERLOCK_READ_TOKEN OUTERLOCK_LINK_TOKEN
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}
+sdkmanager=$sdk/cmdline-tools/latest/bin/sdkmanager
+command -v "$sdkmanager"
+"$sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+cd app
+test ! -e outerlock.keystore && test ! -e local.properties
+client_version=$(sed -nE 's/^internal const val CLIENT_RELEASE_VERSION = ([1-9][0-9]*)$/\1/p' shared/src/jvmShared/kotlin/dev/rycont/outerlock/ClientReleaseVersion.kt)
+[[ "$client_version" =~ ^[1-9][0-9]*$ ]]
+# Ephemeral caches; production keys never enter this job or its artifacts.
+g=(bash ./gradlew --no-daemon --no-configuration-cache --max-workers=2 --console=plain -Dorg.gradle.java.home="$JAVA_HOME_17_X64" -Pouterlock.deviceJwtPolicy=true -Pkotlin.compiler.execution.strategy=in-process)
+if [[ "$mode" == verify ]]; then
+  "${g[@]}" :app:assembleRelease :shared:createDistributable
+  "${g[@]}" :app:testDebugUnitTest :shared:desktopTest
+else
+  "${g[@]}" :app:assembleRelease :app:testDebugUnitTest
+fi
+apk=app/build/outputs/apk/release/app-release-unsigned.apk
+android_metadata=$("$sdk/build-tools/36.0.0/aapt" dump badging "$apk" | sed -n '1p')
+expected="package: name='dev.rycont.outerlock' versionCode='$client_version' versionName='v$client_version'"
+[[ "$android_metadata" == "$expected" || "$android_metadata" == "$expected "* ]]
+if [[ "$mode" == release ]]; then
+  out=$root/out/clients
+  mkdir -p "$out"
+  cp "$apk" "$out/unsigned.apk"
+  printf '%s\n' "$android_metadata" > "$out/android-meta.txt"
+  git rev-parse HEAD > "$out/source.txt"
+  (cd "$out"; sha256sum unsigned.apk android-meta.txt source.txt > SHA256SUMS)
+fi

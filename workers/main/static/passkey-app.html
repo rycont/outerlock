@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-F+s0+7LAhIqQoo4TntmHgwS3JugRJkFFldOQ8MDJKVc=' moz-extension: chrome-extension:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Outerlock 패스키 로그인</title>
+<main>
+  <h1>Outerlock 패스키 로그인</h1>
+  <p id="status" role="status">패스키로 본인인지 확인해 주세요.</p>
+  <p><button id="go" type="button" hidden>패스키로 계속</button></p>
+  <a id="return" hidden>Outerlock으로 돌아가기</a>
+</main>
+<script>
+'use strict';
+
+const statusText = document.getElementById('status');
+const returnLink = document.getElementById('return');
+const goButton = document.getElementById('go');
+const flowIdPattern = /^[A-Za-z0-9_-]{16,128}$/;
+const urlData = /^[A-Za-z0-9_-]+$/;
+
+function readData(value) {
+    if (!value || value.length > 12000 || !urlData.test(value)) throw Error('invalid request');
+    const bytes = Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), ch => ch.charCodeAt(0));
+    return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes));
+}
+
+function writeData(obj) {
+    const bytes = new TextEncoder().encode(JSON.stringify(obj));
+    if (bytes.length > 12000) throw Error('invalid response');
+    return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function parseRequest() {
+    const request = location.hash.startsWith('#request=') ? location.hash.slice(9) : '';
+    history.replaceState(null, '', location.pathname);
+    const data = readData(request);
+    if (typeof data.flow_id !== 'string' || !flowIdPattern.test(data.flow_id) || data.public_key?.rpId !== location.hostname)
+        throw Error('invalid request');
+    if (typeof PublicKeyCredential?.parseRequestOptionsFromJSON !== 'function')
+        throw Error('unsupported browser');
+    return data;
+}
+
+let pending = null;
+try {
+    pending = parseRequest();
+} catch {
+    pending = null;
+}
+
+if (!pending) {
+    statusText.textContent = '패스키로 본인인지 확인하지 못했어요. Outerlock에서 다시 로그인해 주세요.';
+} else {
+    // Ask on a click, never while the document is still parsing: a password
+    // manager installs its passkey override after the page starts, so a request
+    // made on load goes to the browser's own security-key dialog instead.
+    statusText.textContent = '아래 버튼을 눌러 패스키로 본인인지 확인해 주세요.';
+    goButton.hidden = false;
+    goButton.addEventListener('click', async () => {
+        goButton.disabled = true;
+        try {
+            const options = PublicKeyCredential.parseRequestOptionsFromJSON(pending.public_key);
+            const assertion = await navigator.credentials.get({publicKey: options});
+            if (!assertion) throw Error('missing result');
+            const destination = 'outerlock://auth#response=' + writeData({flow_id: pending.flow_id, assertion: assertion.toJSON()});
+            // Some browsers require a click before opening a custom app link.
+            returnLink.href = destination;
+            returnLink.hidden = false;
+            statusText.textContent = 'Outerlock으로 돌아가 로그인을 마쳐 주세요.';
+            location.replace(destination);
+        } catch {
+            statusText.textContent = '패스키로 본인인지 확인하지 못했어요. Outerlock에서 다시 로그인해 주세요.';
+            goButton.disabled = false;
+        }
+    });
+}
+</script>
+</html>

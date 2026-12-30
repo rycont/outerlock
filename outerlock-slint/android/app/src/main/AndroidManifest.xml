@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <application android:label="Outerlock" android:allowBackup="false" android:usesCleartextTraffic="${outerlockCleartext}">
+        <activity android:name="dev.rycont.outerlock.OuterlockActivity" android:exported="false"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|uiMode|density|keyboard|navigation|colorMode"
+            android:launchMode="singleTop" android:windowSoftInputMode="adjustResize">
+            <meta-data android:name="android.app.lib_name" android:value="${outerlockNativeLib}"/>
+        </activity>
+        <!-- The alias is the launcher, and NativeActivity reads the library name
+             from the component that was launched, so the alias needs its own copy. -->
+        <activity-alias android:name="dev.rycont.outerlock.StandaloneLauncher"
+            android:targetActivity="dev.rycont.outerlock.OuterlockActivity"
+            android:exported="true">
+            <meta-data android:name="android.app.lib_name" android:value="${outerlockNativeLib}"/>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <!-- First launch and recovery only: the shell starts it when no signed
+             runtime can run. It is not the launcher. -->
+        <activity android:name="dev.rycont.outerlock.RuntimeLauncherActivity" android:exported="false"/>
+        <activity android:name="dev.rycont.outerlock.ShellInstallStatusActivity" android:exported="false"/>
+        <receiver android:name="dev.rycont.outerlock.HomeReceiver" android:exported="false"/>
+        <receiver android:name="dev.rycont.outerlock.StateReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
+        </receiver>
+        <service android:name="dev.rycont.outerlock.OuterlockPush" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT"/></intent-filter>
+        </service>
+        <!-- Shizuku binder provider (official integration); signature-grade permission
+             keeps ordinary apps out. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+        <!-- Runs in Shizuku's shell process; only forwards bytes to Rust. -->
+        <!-- Shizuku starts this class itself in its shell process; it is not a normal
+             Android Service, so lint's Instantiatable check does not apply. -->
+        <service android:name="dev.rycont.outerlock.OuterlockShellService"
+            android:exported="false"
+            tools:ignore="Instantiatable"/>
+    </application>
+</manifest>

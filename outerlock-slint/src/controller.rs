@@ -1,0 +1,759 @@
+use crate::{
+    api::{AccessToken, Api, Error},
+    model::{DisplayTarget, balance_text, duration_minutes, now_ms, open_time_text},
+    passkey::{BrowserResult, LoginAttempt},
+    platform::Platform,
+};
+use std::{
+    sync::{
+        Arc,
+        mpsc::{self, RecvTimeoutError, Sender},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+/// 호스트 정책 스냅샷을 남기지 못했을 때의 안내. 잠금 상태 자체는 서버 판단을 따른다.
+const HOST_POLICY_ERROR: &str = "잠금 결정을 호스트 정책 파일로 남기지 못했어요.";
+/// 서버 판단을 받았는데도 기기에 적용하지 못했을 때의 안내. 뒤에 이유가 붙는다.
+const APPLY_ERROR: &str = "기기에 적용하지 못했어요";
+/// 서버 판단 자체를 받지 못했을 때의 안내.
+const PHONE_ERROR: &str = "휴대폰이 잠겼는지 확인하지 못했어요.";
+/// 기능 상태 이름. 서버는 이름 하나로 상태만 들고 있다.
+const SOCIAL_MODE: &str = "social-mode";
+// How often the controller re-checks whether the window is on screen.
+const ACTIVE_POLL: Duration = Duration::from_millis(200);
+/// The one refetch interval while the window is on screen. The timer and the push
+/// both land in `sync`, and nothing else decides what the window shows.
+const SYNC_INTERVAL: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Default)]
+pub struct View {
+    pub signed_in: bool,
+    pub busy: bool,
+    pub social: bool,
+    pub social_confirmed: bool,
+    pub social_can_open: bool,
+    pub emergency: bool,
+    pub emergency_active: bool,
+    pub home: bool,
+    pub balance: String,
+    pub open_until: String,
+    /// 열린 창이 지금 화면에 있는지. "지금 잠그기" 버튼이 이 값을 본다.
+    pub open_active: bool,
+    pub open_targets: Vec<DisplayTarget>,
+    pub status: String,
+    /// Shizuku 셸이 응답하지 않을 때의 안내. 비어 있으면 카드를 띄우지 않는다.
+    pub shizuku_problem: String,
+}
+pub enum Command {
+    SignIn,
+    AuthResult(BrowserResult),
+    #[cfg(target_os = "android")]
+    AuthAborted(String, bool),
+    Social(String),
+    SocialOff,
+    LockNow,
+    Home,
+    Emergency(String),
+    RetryShizuku,
+    /// 서버가 잠금 변경을 밀어 줬다.
+    LockChanged,
+}
+struct Controller {
+    api: Api,
+    platform: Arc<dyn Platform>,
+    view: View,
+    token: Option<AccessToken>,
+    login: Option<LoginAttempt>,
+    auth_tx: Sender<Command>,
+    /// When the next refetch is due. The push moves it to now; nothing else does.
+    next_sync: Instant,
+    /// The server pushed a lock change: the next refetch answers it with a
+    /// notification built from the response, never from the timer.
+    push_pending: bool,
+    rate: u8,
+    auth_missing: bool,
+}
+
+pub fn run(
+    platform: Arc<dyn Platform>,
+    publish: impl FnMut(View) -> bool + Send + 'static,
+) -> Sender<Command> {
+    run_with_api(platform, Api::new(), publish)
+}
+
+fn run_with_api(
+    platform: Arc<dyn Platform>,
+    api: Api,
+    mut publish: impl FnMut(View) -> bool + Send + 'static,
+) -> Sender<Command> {
+    let (tx, commands) = mpsc::channel();
+    let auth_tx = tx.clone();
+    thread::spawn(move || {
+        let mut c = Controller {
+            api,
+            platform,
+            view: View::default(),
+            token: None,
+            login: None,
+            auth_tx,
+            next_sync: Instant::now(),
+            push_pending: false,
+            rate: 2,
+            auth_missing: false,
+        };
+        // A saved session decides the first screen. This reads local storage only:
+        // the window opens signed in instead of showing the sign-in card while the
+        // first owner read is still waiting for the activity to resume.
+        if c.restore_token().is_ok() {
+            c.view.signed_in = c.token.is_some();
+        }
+        if !publish(c.view.clone()) {
+            return;
+        }
+        // 잠금이 바뀌면 서버가 밀어 준다. 창이 떠 있는 동안만 돈다.
+        c.platform.watch_lock_changes(c.auth_tx.clone());
+        loop {
+            let next = c
+                .next_sync
+                .min(c.login.as_ref().map_or(c.next_sync, LoginAttempt::expires));
+            match commands.recv_timeout(next.saturating_duration_since(Instant::now())) {
+                Ok(command) => {
+                    c.view.status.clear();
+                    c.view.busy = true;
+                    if !publish(c.view.clone()) {
+                        break;
+                    }
+                    if let Err(e) = c.command(command) {
+                        c.view.status = error_message(e).into();
+                    }
+                    c.view.busy = false;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => {
+                    if !c.scheduled(&mut publish) {
+                        break;
+                    }
+                }
+            }
+            if !publish(c.view.clone()) {
+                break;
+            }
+        }
+    });
+    tx
+}
+impl Controller {
+    fn command(&mut self, command: Command) -> Result<(), Error> {
+        match command {
+            Command::LockNow => {
+                // 서버가 지금 상태를 다시 읽고 닫는다. 늦게 도착한 클릭도 안전하다.
+                if self.view.signed_in
+                    && self.view.open_active
+                    && self.restore_token().is_ok()
+                    && let Some(token) = &self.token
+                {
+                    // The button sends the request; the window shows whatever the
+                    // server answers on the next read, never a local guess.
+                    let _ = self.api.lock_now(token);
+                }
+                // Conflict, lost response, or success: re-read only. Never resend a POST.
+                self.next_sync = Instant::now();
+            }
+            Command::SignIn => {
+                if self.view.signed_in {
+                    return Ok(());
+                }
+                self.login = None;
+                let new = (|| {
+                    let options = self.api.login_options()?;
+                    let now = now_ms().ok_or(Error::Store)?;
+                    let remaining = options
+                        .expires_at
+                        .checked_sub(now)
+                        .filter(|ms| (1..=120_000).contains(ms))
+                        .ok_or(Error::Malformed)?;
+                    LoginAttempt::start(
+                        options.flow_id,
+                        options.public_key,
+                        Instant::now() + Duration::from_millis(remaining),
+                    )
+                })();
+                let Ok(attempt) = new else {
+                    self.view.status = "로그인을 시작하지 못했어요. 다시 로그인해 보세요.".into();
+                    return Ok(());
+                };
+                if self
+                    .platform
+                    .begin_passkey(&attempt, self.auth_tx.clone())
+                    .is_err()
+                {
+                    self.view.status = "패스키를 열지 못했어요. 다시 로그인해 보세요.".into();
+                    return Ok(());
+                }
+                self.login = Some(attempt);
+            }
+            Command::AuthResult(result) => self.complete_login(result),
+            #[cfg(target_os = "android")]
+            Command::AuthAborted(flow_id, cancelled) => {
+                if self
+                    .login
+                    .as_ref()
+                    .is_some_and(|login| login.flow_id() == flow_id)
+                {
+                    self.login = None;
+                    if !cancelled {
+                        self.view.status =
+                            "패스키로 본인인지 확인하지 못했어요. 다시 로그인해 보세요.".into();
+                    }
+                }
+            }
+            Command::Home => {
+                if !self.platform.is_phone() {
+                    return Err(Error::Store);
+                }
+                let _guard = HOME_SYNC.lock().map_err(|_| Error::Store)?;
+                self.platform
+                    .register_home(&uuid::Uuid::new_v4().to_string())?;
+                self.read_home();
+            }
+            Command::LockChanged => {
+                // The server said the lock changed. One refetch answers it, and the
+                // notification carries what that response said.
+                self.push_pending = true;
+                self.next_sync = Instant::now();
+            }
+            Command::RetryShizuku => {
+                // The card is an invitation to try again. Running rish is also
+                // what makes Shizuku show its permission dialog when the grant
+                // is missing, so the retry is the request.
+                self.view.shizuku_problem.clear();
+                self.view.status.clear();
+                self.next_sync = Instant::now();
+            }
+            action => {
+                self.restore_token()?;
+                let token = self.token.as_ref().ok_or(Error::Credentials)?;
+                match action {
+                    Command::Social(minutes) => {
+                        let Some(minutes) = duration_minutes(&minutes) else {
+                            self.bad_minutes();
+                            return Ok(());
+                        };
+                        let rate = if self.view.social { 1 } else { self.rate };
+                        self.api.unlock(token, minutes, rate)?;
+                    }
+                    Command::SocialOff => {
+                        // 서버가 플래그를 끄고 그 모드가 연 세션만 닫는다. 앱은 잠그지 않는다.
+                        self.api.feature_off(token, SOCIAL_MODE)?;
+                    }
+                    Command::Emergency(minutes) => {
+                        let Some(minutes) = duration_minutes(&minutes) else {
+                            self.bad_minutes();
+                            return Ok(());
+                        };
+                        self.api.unlock(token, minutes, 2)?;
+                        self.view.emergency_active = true;
+                    }
+                    _ => unreachable!(),
+                }
+                // The button sent the request. What the window shows comes from the
+                // refetch that follows, never from the click.
+                self.next_sync = Instant::now();
+            }
+        }
+        Ok(())
+    }
+    fn scheduled(&mut self, publish: &mut impl FnMut(View) -> bool) -> bool {
+        let now = Instant::now();
+        if self
+            .login
+            .as_ref()
+            .is_some_and(|login| login.expires() <= now)
+        {
+            self.login = None;
+        }
+        if !self.platform.ui_is_active() {
+            // The window is not on screen yet: Android starts this thread inside
+            // onCreate, before onResume. Poll the flag instead of sleeping a
+            // whole interval, so the first refetch follows the resume.
+            self.next_sync = now + ACTIVE_POLL;
+            return true;
+        }
+        if self.next_sync <= now {
+            self.next_sync = now + SYNC_INTERVAL;
+            return self.sync(publish);
+        }
+        true
+    }
+
+    /// The one refetch: the timer calls it, the push calls it, and every value the
+    /// window shows comes from what the server answers here.
+    fn sync(&mut self, publish: &mut impl FnMut(View) -> bool) -> bool {
+        if self.restore_token().is_err() {
+            return true;
+        }
+        // The balance is the value on every screen, so it is read and painted first;
+        // the slower reads follow inside the same refetch.
+        self.sync_balance();
+        if !publish(self.view.clone()) {
+            return false;
+        }
+        self.sync_lock();
+        self.sync_owner();
+        true
+    }
+    fn complete_login(&mut self, result: BrowserResult) {
+        if !self
+            .login
+            .as_ref()
+            .is_some_and(|login| login.matches(&result))
+        {
+            return;
+        }
+        let Some(login) = self.login.take() else {
+            return;
+        };
+        let flow_id = login.flow_id().to_owned();
+        let stored = self
+            .api
+            .verify_login(&flow_id, login.into_verify_request(result))
+            .and_then(|token| {
+                self.platform.save_session(&token.serialize()?)?;
+                Ok(token)
+            });
+        match stored {
+            Ok(token) => {
+                self.token = Some(token);
+                self.view.signed_in = true;
+                self.auth_missing = false;
+                self.next_sync = Instant::now();
+            }
+            Err(Error::Store) => {
+                self.view.status = "로그인 정보를 저장하지 못했어요. 다시 로그인해 보세요.".into()
+            }
+            Err(_) => {
+                self.view.status = "패스키 로그인을 완료하지 못했어요. 다시 로그인해 보세요.".into()
+            }
+        }
+    }
+    fn restore_token(&mut self) -> Result<(), Error> {
+        if self.token.as_ref().is_some_and(AccessToken::fresh) {
+            return Ok(());
+        }
+        self.token = None;
+        if self.auth_missing {
+            return Ok(());
+        }
+        // A store that cannot hand the session back is the same as no session:
+        // the window shows the sign-in card instead of retrying forever.
+        self.token = load_saved_session(self.platform.as_ref()).unwrap_or_default();
+        self.auth_missing = self.token.is_none();
+        Ok(())
+    }
+    /// The balance is the one value the window shows on every screen, so it is
+    /// read and published on its own, before the slower owner reads.
+    fn sync_balance(&mut self) {
+        if self.restore_token().is_err() {
+            return;
+        }
+        if self.token.is_none() {
+            self.view.signed_in = false;
+            self.view.balance.clear();
+            self.view.open_until.clear();
+            self.view.open_active = false;
+            self.view.open_targets.clear();
+            self.view.social = false;
+            self.view.social_confirmed = false;
+            self.view.emergency = false;
+            self.view.emergency_active = false;
+            return;
+        }
+        self.view.signed_in = true;
+        if let Some(seconds) = self
+            .token
+            .as_ref()
+            .and_then(|token| self.api.balance(token).ok())
+        {
+            self.view.balance = balance_text(seconds);
+        }
+    }
+    fn sync_owner(&mut self) {
+        if self.restore_token().is_err() {
+            return;
+        }
+        let Some(token) = self.token.as_ref() else {
+            return;
+        };
+        self.view.social_confirmed = false;
+        if let Ok(enabled) = self.api.feature_state(token, SOCIAL_MODE) {
+            self.view.social_confirmed = true;
+            self.view.social = enabled;
+            self.view.social_can_open = enabled;
+        }
+        // 한 번의 읽기로 열린 창과 지금 열면 얼마인지를 함께 받는다.
+        if let Ok(view) = self.api.unlock_view(token) {
+            self.view.open_until.clear();
+            self.view.open_active = false;
+            self.view.open_targets.clear();
+            self.rate = view.rate;
+            self.view.emergency = view.rate == 2;
+            if let Some((until, remaining, labels)) = view.open.active(self.platform.is_phone(), |p| {
+                self.platform.application_label(p)
+            })
+            && let Some(datetime) = i64::try_from(until)
+                .ok()
+                .and_then(chrono::DateTime::from_timestamp_millis)
+            && let Some(as_of) = i64::try_from(until - remaining)
+                .ok()
+                .and_then(chrono::DateTime::from_timestamp_millis)
+            {
+                self.view.open_until = open_time_text(
+                    as_of.with_timezone(&chrono::Local),
+                    datetime.with_timezone(&chrono::Local),
+                );
+                self.view.open_targets = labels;
+                self.view.open_active = true;
+            }
+        }
+        if self.platform.is_phone() {
+            self.read_home();
+        }
+    }
+    fn sync_lock(&mut self) {
+        // 적용 잠금이 중독됐다고 영원히 아무것도 하지 않으면 그 사실조차 보이지 않는다.
+        // 이전 스레드가 패닉한 뒤에도 다시 시도한다.
+        let _policy_guard = POLICY_APPLY
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if self.platform.is_phone() && !self.platform.owner_paired() {
+            return;
+        }
+        if !self.platform.is_phone() && self.token.is_none() {
+            return;
+        }
+        let state = match self.api.lock_state() {
+            Ok(state) => state,
+            Err(_) => {
+                // 서버 판단을 못 받았으면 기기 적용도 하지 못한 것이다.
+                // 이 경로가 조용하면 화면은 해제된 것처럼 보이고 기기는 잠긴 채로 남는다.
+                if self.platform.is_phone() && self.view.status.is_empty() {
+                    self.view.status = PHONE_ERROR.into();
+                }
+                return;
+            }
+        };
+        if self.platform.is_phone() {
+            if let Err(reason) = self.platform.reconcile_phone(&state) {
+                self.view.status = format!("{} · {}", APPLY_ERROR, reason);
+                self.view.shizuku_problem = reason.clone();
+                return;
+            }
+            if self.view.status.starts_with(APPLY_ERROR) || self.view.status == PHONE_ERROR {
+                self.view.status.clear();
+            }
+            self.view.shizuku_problem.clear();
+        }
+        if !self.platform.is_phone() {
+            // 게시 실패는 해제가 아니다. 이전 스냅샷을 그대로 두고 상태만 알린다.
+            if self.platform.publish_host_policy(&state).is_err() && self.view.status.is_empty() {
+                self.view.status = HOST_POLICY_ERROR.into();
+            }
+        }
+        // The notification answers the push, and it carries the state the server
+        // just returned. A timer never produces one.
+        if std::mem::take(&mut self.push_pending) {
+            self.platform.notify(state.locked);
+        }
+    }
+    fn read_home(&mut self) {
+        self.view.home = self.platform.has_home();
+    }
+    fn bad_minutes(&mut self) {
+        self.view.status = "1분에서 525,600분 사이로 입력하세요.".into();
+    }
+}
+
+fn error_message(error: Error) -> &'static str {
+    match error {
+        Error::Credentials | Error::Http(401 | 403) => {
+            "로그인 상태와 잠금 상태를 확인한 뒤 다시 시도해 보세요."
+        }
+        Error::Http(409) => "이미 잠금이 풀렸거나 남은 시간이 부족해요.",
+        Error::Store => "기기에서 요청을 확인하지 못했어요. 기기의 권한과 연결 상태를 확인하세요.",
+        Error::Network | Error::Malformed | Error::Http(_) => {
+            "결과를 확인하지 못했어요. 다시 시도하기 전에 잠금 상태를 확인하세요."
+        }
+    }
+}
+
+static HOME_SYNC: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static POLICY_APPLY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+fn load_saved_session(platform: &dyn Platform) -> Result<Option<AccessToken>, Error> {
+    let Some(saved) = platform.read_session()? else {
+        return Ok(None);
+    };
+    match AccessToken::restore(&saved) {
+        Ok(token) => Ok(Some(token)),
+        Err(Error::Credentials) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+#[cfg(target_os = "android")]
+pub fn phone_background(platform: &dyn Platform, work: i32) -> Result<(), Error> {
+    let paired = platform.owner_paired();
+    crate::alog!("background: work={work} paired={paired}");
+    if !paired {
+        return Ok(());
+    }
+    let api = Api::new();
+    if work == 1 || work == 4 {
+        // 4 is the push: the server said the lock changed, so refetch, apply, and
+        // notify with the state that response carried. 1 is the periodic check.
+        phone_reconcile(&api, platform, work == 4)?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+pub fn phone_home_arrival(platform: &dyn Platform, id: &str) -> Result<(), Error> {
+    let started = Instant::now();
+    let _home_guard = HOME_SYNC.try_lock().map_err(|_| Error::Store)?;
+    if !platform.current_home(id) || !platform.owner_paired() {
+        return Err(Error::Store);
+    }
+    let api = Api::with_timeout(Duration::from_secs(3));
+    let token = load_saved_session(platform)?.ok_or(Error::Credentials)?;
+    if started.elapsed() > Duration::from_secs(4) || !platform.current_home(id) {
+        return Err(Error::Store);
+    }
+    // 집에 도착하면 사회적 상황 모드는 꺼진다. 그 모드가 연 세션은 서버가 닫는다.
+    api.feature_off(&token, SOCIAL_MODE)
+}
+
+#[cfg(target_os = "android")]
+#[cfg(target_os = "android")]
+fn phone_reconcile(api: &Api, platform: &dyn Platform, notify: bool) -> Result<bool, Error> {
+    let _guard = POLICY_APPLY.lock().map_err(|_| Error::Store)?;
+    let policy = match api.lock_state() {
+        Ok(policy) => policy,
+        Err(error) => {
+            crate::alog!("reconcile: lock state failed: {error:?}");
+            return Err(Error::Store);
+        }
+    };
+    crate::alog!("reconcile: locked={} packages={}", policy.locked, policy.packages.len());
+    let outcome = platform.reconcile_phone(&policy);
+    crate::alog!(
+        "reconcile: apply -> {}",
+        match &outcome {
+            Ok(()) => "applied and confirmed".to_string(),
+            Err(reason) => format!("failed: {reason}"),
+        }
+    );
+    outcome.map_err(|_| Error::Store)?;
+    if notify {
+        platform.notify(policy.locked);
+    }
+    Ok(policy.locked)
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+    use crate::passkey::LoginAttempt;
+    use std::sync::Arc;
+    use zeroize::Zeroizing;
+
+    struct Fake {
+        session: Option<String>,
+    }
+    impl Platform for Fake {
+        fn is_phone(&self) -> bool {
+            false
+        }
+        fn read_session(&self) -> Result<Option<Zeroizing<String>>, Error> {
+            Ok(self.session.clone().map(Zeroizing::new))
+        }
+        fn save_session(&self, _: &str) -> Result<(), Error> {
+            Ok(())
+        }
+        fn begin_passkey(&self, _: &LoginAttempt, _: Sender<Command>) -> Result<(), Error> {
+            Err(Error::Store)
+        }
+        fn notify(&self, _: bool) {}
+        // The window is not resumed yet when the controller starts on Android.
+        fn ui_is_active(&self) -> bool {
+            false
+        }
+    }
+
+    fn first_view(session: Option<String>) -> View {
+        let (tx, rx) = mpsc::channel();
+        let _commands = run(Arc::new(Fake { session }), move |view| {
+            tx.send(view).is_ok()
+        });
+        rx.recv_timeout(Duration::from_secs(5)).expect("first view")
+    }
+
+    #[test]
+    fn a_saved_session_signs_in_before_the_first_network_read() {
+        let expiry = now_ms().unwrap() + 3_600_000;
+        let saved = format!(r#"{{"access_token":"test-owner","expires_at":{expiry}}}"#);
+        assert!(first_view(Some(saved)).signed_in);
+    }
+
+    #[test]
+    fn no_saved_session_shows_the_sign_in_card() {
+        assert!(!first_view(None).signed_in);
+    }
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+    use crate::passkey::LoginAttempt;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use zeroize::Zeroizing;
+
+    /// A saved session the controller can restore without a network round trip.
+    fn session() -> String {
+        let expiry = now_ms().unwrap() + 3_600_000;
+        format!(r#"{{"access_token":"test-owner","expires_at":{expiry}}}"#)
+    }
+
+    /// Serves the owner endpoints from memory and answers the feature read late.
+    fn server(social_delay: Duration) -> String {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for _ in 0..64 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut request = BufReader::new(&mut stream);
+                let mut line = String::new();
+                if request.read_line(&mut line).is_err() {
+                    continue;
+                }
+                loop {
+                    let mut header = String::new();
+                    match request.read_line(&mut header) {
+                        Ok(0) => break,
+                        Ok(_) if header == "\r\n" => break,
+                        Ok(_) => {}
+                        Err(_) => break,
+                    }
+                }
+                let path = line.split_whitespace().nth(1).unwrap_or_default().to_owned();
+                let reply = match path.as_str() {
+                    "/bank/summary" => ("200 OK", r#"{"balance_seconds":1500}"#.to_owned()),
+                    "/feature-state/social-mode" => {
+                        std::thread::sleep(social_delay);
+                        ("200 OK", r#"{"name":"social-mode","enabled":true}"#.to_owned())
+                    }
+                    "/unlock" => (
+                        "200 OK",
+                        r#"{"locked":true,"relockAt":null,"remainingMs":null,"rate":1,"fullOpenUntil":null,"targets":[],"asOf":0}"#
+                            .to_owned(),
+                    ),
+                    _ => ("404 Not Found", String::new()),
+                };
+                let extra = "";
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    reply.0,
+                    reply.1.len(),
+                    reply.1
+                );
+            }
+        });
+        base
+    }
+
+    struct Fake {
+        active: Arc<AtomicBool>,
+        session: String,
+    }
+    impl Platform for Fake {
+        fn is_phone(&self) -> bool {
+            false
+        }
+        fn ui_is_active(&self) -> bool {
+            self.active.load(Ordering::SeqCst)
+        }
+        fn read_session(&self) -> Result<Option<Zeroizing<String>>, Error> {
+            Ok(Some(Zeroizing::new(self.session.clone())))
+        }
+        fn save_session(&self, _: &str) -> Result<(), Error> {
+            Ok(())
+        }
+        fn begin_passkey(&self, _: &LoginAttempt, _: Sender<Command>) -> Result<(), Error> {
+            Err(Error::Store)
+        }
+        fn notify(&self, _: bool) {}
+    }
+
+    /// Runs the controller against the stub server and returns the receiver.
+    fn start(base: &str, active: Arc<AtomicBool>) -> mpsc::Receiver<View> {
+        let (tx, rx) = mpsc::channel();
+        let _commands = run_with_api(
+            Arc::new(Fake {
+                active,
+                session: session(),
+            }),
+            Api::at(base),
+            move |view| tx.send(view).is_ok(),
+        );
+        rx
+    }
+
+    fn wait_for_balance(rx: &mpsc::Receiver<View>, limit: Duration) -> Duration {
+        let started = Instant::now();
+        loop {
+            let left = limit
+                .checked_sub(started.elapsed())
+                .unwrap_or(Duration::ZERO);
+            let view = rx
+                .recv_timeout(left)
+                .unwrap_or_else(|_| panic!("no balance within {limit:?}"));
+            if !view.balance.is_empty() {
+                return started.elapsed();
+            }
+        }
+    }
+
+    #[test]
+    fn the_balance_is_read_as_soon_as_the_window_resumes() {
+        // Android starts the controller inside onCreate, before onResume.
+        let active = Arc::new(AtomicBool::new(false));
+        let base = server(Duration::ZERO);
+        let rx = start(&base, active.clone());
+        std::thread::sleep(Duration::from_millis(80));
+        let resumed = Instant::now();
+        active.store(true, Ordering::SeqCst);
+        let elapsed = wait_for_balance(&rx, Duration::from_secs(5));
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "the balance took {elapsed:?} after the window resumed ({resumed:?})"
+        );
+    }
+
+    #[test]
+    fn the_balance_paints_before_the_slow_owner_reads() {
+        // the feature read answers 900ms late; the balance must not wait for it.
+        let active = Arc::new(AtomicBool::new(true));
+        let base = server(Duration::from_millis(900));
+        let rx = start(&base, active);
+        let elapsed = wait_for_balance(&rx, Duration::from_secs(5));
+        assert!(
+            elapsed < Duration::from_millis(700),
+            "the balance waited {elapsed:?} for the other owner reads"
+        );
+    }
+}

@@ -1,0 +1,34 @@
+{
+  "name": "outerlock-cf-stage",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "native:build": "node ../native-build.mjs build",
+    "native:upload": "node ../native-build.mjs upload",
+    "native:promote": "node ../native-promote.mjs",
+    "native:auto": "node ../native-promote.mjs",
+    "test": "node --test d1-authority/*.test.mjs",
+    "deploy": "npm run check && cf deploy",
+    "dev": "cf dev",
+    "build": "cf deploy --dry-run && npm test",
+    "check": "oxlint -c ../.oxlintrc.json src d1-authority && oxfmt -c ../.oxfmtrc.json --check 'src/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}' 'd1-authority/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'",
+    "format": "oxfmt -c ../.oxfmtrc.json --write 'src/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}' 'd1-authority/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'"
+  },
+  "dependencies": {
+    "@orpc/openapi": "^2.0.0-beta.55",
+    "@orpc/server": "^2.0.0-beta.55",
+    "@orpc/valibot": "^2.0.0-beta.55",
+    "@simplewebauthn/server": "14.2.0",
+    "jose": "6.3.1",
+    "valibot": "^1.6.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0",
+    "cf": "1.1.0",
+    "miniflare": "5.20261208.1",
+    "oxfmt": "0.74.0",
+    "oxlint": "1.89.0",
+    "typescript": "^7.0.2",
+    "vite": "8.1.0"
+  }
+}

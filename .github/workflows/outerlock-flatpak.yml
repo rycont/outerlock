@@ -1,0 +1,193 @@
+name: Outerlock Flatpak
+on:
+  push:
+    branches: [main]
+    paths:
+      - app/**
+      - laptop/**
+      - outerlock-slint/**
+      # Release tooling under ci/ never reaches the Flatpak; a commit that only
+      # touches it must not spend a Flatpak run.
+      - '!outerlock-slint/ci/**'
+      - flatpak/**
+      - .github/workflows/outerlock-flatpak.yml
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Full reviewed commit SHA on main
+        required: true
+        type: string
+      verify_only:
+        description: Build and inspect a private artifact without signing or publishing
+        required: false
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: outerlock-flatpak-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  flatpak:
+    # A dispatch may audit any branch; only main pushes reach the publish job below.
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    name: Build and audit x86_64 Flatpak
+    outputs:
+      bundle_sha256: ${{ steps.bundle.outputs.sha256 }}
+      bundle_commit: ${{ steps.bundle.outputs.ostree_commit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Require a finished desktop app
+        run: python3 flatpak/check-slint-desktop.py
+      - name: Require the exact main commit
+        env:
+          EXPECTED_SHA: ${{ github.event_name == 'push' && github.event.after || inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Build the one host hook and test network and privilege guards
+        run: |
+          set -euo pipefail
+          bash flatpak/build-host-hook.sh "$PWD/out/host-hook" "$GITHUB_SHA"
+          cc -O2 -Wall -Wextra -Werror -o /tmp/outerlock-privilege-fixture laptop/test/flatpak-privilege-fixture.c
+          /tmp/outerlock-privilege-fixture
+          python3 laptop/test/flatpak-network-policy.py out/host-hook/outerlockexec.so
+      - name: Set up desktop test and AppStream tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends dbus-daemon appstream
+          python3 flatpak/release-metadata.py generate out/flatpak-release-metadata "$(git show -s --format=%ct HEAD)"
+          appstreamcli validate --no-net out/flatpak-release-metadata/dev.rycont.Outerlock.metainfo.xml
+      - name: Build the Slint launcher and run its tests
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95 --profile minimal
+          rustup override set 1.95
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends pkg-config libfontconfig1-dev
+          cd outerlock-slint
+          cargo test --locked --all-targets
+          cargo build --locked --release --manifest-path hot-update/Cargo.toml \
+            --features network,linux-launcher,manifest-signer --bin outerlock-launcher
+          install -Dm755 hot-update/target/release/outerlock-launcher ../out/flatpak-image/outerlock
+          test -x ../out/flatpak-image/outerlock
+      - name: Build unsigned Flatpak, confirm package and digest
+        id: bundle
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends flatpak flatpak-builder ostree librsvg2-common
+          flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak --user install -y --noninteractive --no-related flathub \
+            org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
+          flatpak-builder --user --force-clean --disable-rofiles-fuse --repo=out/flatpak-repo \
+            out/flatpak-build flatpak/dev.rycont.Outerlock.yml
+          mkdir -p out/download
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            out/flatpak-repo out/download/outerlock-policy-x86_64.flatpak dev.rycont.Outerlock master
+          test "$(stat -c %s out/download/outerlock-policy-x86_64.flatpak)" -le 419430400
+          ref=app/dev.rycont.Outerlock/x86_64/master
+          bundle_commit=$(ostree --repo=out/flatpak-repo rev-parse "$ref")
+          ostree --repo=out/flatpak-audit init --mode=bare-user-only
+          ostree --repo=out/flatpak-audit static-delta apply-offline out/download/outerlock-policy-x86_64.flatpak
+          ostree --repo=out/flatpak-audit checkout "$bundle_commit" out/flatpak-checked
+          cmp out/flatpak-build/metadata out/flatpak-checked/metadata
+          meta=out/flatpak-checked/files/share/metainfo/dev.rycont.Outerlock.metainfo.xml
+          if ! test -f "$meta"; then
+            meta=out/flatpak-checked/files/share/appdata/dev.rycont.Outerlock.appdata.xml
+          fi
+          appstreamcli validate --no-net "$meta"
+          package_version=$(python3 flatpak/release-metadata.py check "$meta" \
+            out/flatpak-checked/files/share/outerlock/release-version.txt \
+            --appstream-catalog out/flatpak-checked/files/share/app-info/xmls/dev.rycont.Outerlock.xml.gz)
+          test -s out/flatpak-checked/files/share/app-info/xmls/dev.rycont.Outerlock.xml.gz
+          test -n "$(find out/flatpak-checked/files/share/app-info/icons -type f -name dev.rycont.Outerlock.png -print -quit)"
+          test -x out/flatpak-checked/files/bin/outerlock
+          test -x out/flatpak-checked/files/lib/outerlock/outerlock
+          cmp out/flatpak-image/outerlock out/flatpak-checked/files/lib/outerlock/outerlock
+          grep -F 'exec /app/lib/outerlock/outerlock "$@"' out/flatpak-checked/files/bin/outerlock
+          hook=out/flatpak-checked/files/share/outerlock/host-hook
+          for name in outerlockexec.so host-hook.json; do
+            test -f "$hook/$name" && test ! -L "$hook/$name"
+            test "$(stat -c %a "$hook/$name")" = 644
+            cmp "out/host-hook/$name" "$hook/$name"
+          done
+          bash laptop/test/flatpak-exec-policy.sh "$hook/outerlockexec.so"
+          python3 laptop/test/flatpak-network-policy.py "$hook/outerlockexec.so"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path('out/flatpak-checked')
+          metadata = (root / 'metadata').read_text()
+          assert '[Environment]' not in metadata and 'flatpak-spawn' not in metadata and 'host;' not in metadata
+          assert 'xdg-run/outerlock-flatpak' not in metadata and 'dev.rycont.Outerlock=own' not in metadata
+          denied = re.compile(rb'127\.0\.0\.1:31874|fixture\.invalid|localhost:31874|-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|github_pat_[A-Za-z0-9_]{35,}|gh[pousr]_[A-Za-z0-9]{24,}')
+          names = re.compile(r'(^|[.])(?:keystore|jks|p12|pfx|env|token)$|local\.properties|credentials\.json|owner\.json|fixture', re.I)
+          files = [p for p in root.rglob('*') if p.is_file() and not p.is_symlink()]
+          assert not [p for p in files if p.suffix in {'.jar', '.class'}]
+          for p in files:
+              assert not names.search(p.name), p.relative_to(root)
+              assert not denied.search(p.read_bytes()), p.relative_to(root)
+          PY
+          {
+            printf 'Version: `%s`\n\nSource: `%s`\n\nFlatpak commit: `%s`\n\n' "$package_version" "$GITHUB_SHA" "$bundle_commit"
+            printf 'SHA-256 for `outerlock-policy-x86_64.flatpak`:\n\n'
+            printf '\140\140\140\n'
+            (cd out/download && sha256sum outerlock-policy-x86_64.flatpak)
+            printf '\140\140\140\n'
+            printf '\nEmbedded host hook (matching evidence, not a signature or an enrollment):\n\n'
+            printf '\140\140\140json\n'
+            cat "$hook/host-hook.json"
+            printf '\140\140\140\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf 'sha256=%s\nostree_commit=%s\n' \
+            "$(sha256sum out/download/outerlock-policy-x86_64.flatpak | cut -d' ' -f1)" "$bundle_commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: outerlock-policy-x86_64-flatpak
+          path: out/download/outerlock-policy-x86_64.flatpak
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+  publish:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || !inputs.verify_only)
+    needs: flatpak
+    name: Publish signed R2 remote
+    environment: outerlock-flatpak-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: outerlock-policy-x86_64-flatpak
+          path: audited-bundle
+      - name: Install signing and repository tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends flatpak ostree gnupg
+          aws --version
+      - name: Publish the audited artifact to the signed remote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.OUTERLOCK_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.OUTERLOCK_R2_SECRET_ACCESS_KEY }}
+          OUTERLOCK_R2_ACCOUNT_ID: ${{ vars.OUTERLOCK_R2_ACCOUNT_ID }}
+          OUTERLOCK_FLATPAK_SIGNING_KEY: ${{ secrets.OUTERLOCK_FLATPAK_SIGNING_KEY }}
+          OUTERLOCK_FLATPAK_FINGERPRINT: ${{ vars.OUTERLOCK_FLATPAK_FINGERPRINT }}
+          AUDITED_SHA256: ${{ needs.flatpak.outputs.bundle_sha256 }}
+          AUDITED_OSTREE_COMMIT: ${{ needs.flatpak.outputs.bundle_commit }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash flatpak/publish-remote.sh audited-bundle/outerlock-policy-x86_64.flatpak \
+            "$AUDITED_SHA256" "$AUDITED_OSTREE_COMMIT"

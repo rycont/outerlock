@@ -1,0 +1,81 @@
+name: Outerlock Slint standalone APK
+# Builds a signed APK with the runtime bundled inside it, for installing without
+# the R2 release slots. Not a substitute for the shell release: this artifact has
+# no hot-update path.
+on:
+  workflow_dispatch:
+    inputs:
+      shell-version-code:
+        description: Android APK version code (greater than the installed version)
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: outerlock-slint-standalone
+  cancel-in-progress: false
+jobs:
+  standalone:
+    runs-on: ubuntu-24.04
+    environment: outerlock-production
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: outerlock-slint
+    env:
+      SHELL_VERSION_CODE: ${{ inputs.shell-version-code }}
+      ANDROID_CERT_SHA256: ${{ vars.OUTERLOCK_ANDROID_CERT_SHA256 }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Setup toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95 --profile minimal --target aarch64-linux-android
+          rustup override set 1.95
+          sudo apt-get update -q
+          sudo apt-get install -y pkg-config libfontconfig1-dev
+          ci/setup-android.sh
+      - name: Build the runtime and a signed standalone APK
+        env:
+          APK_KEYSTORE_B64: ${{ secrets.OUTERLOCK_ANDROID_KEYSTORE_B64 }}
+          APK_STORE_PW: ${{ secrets.OUTERLOCK_ANDROID_KEYSTORE_PASSWORD }}
+          APK_SIGNING_ALIAS: ${{ vars.OUTERLOCK_ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$SHELL_VERSION_CODE" =~ ^[1-9][0-9]{0,8}$ ]]
+          [[ "$ANDROID_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          source ci/apk-signing.sh
+          work="$RUNNER_TEMP/outerlock-standalone"
+          mkdir -p "$work/publish"
+          secrets_dir=$(mktemp -d "$work/private.XXXXXXXX")
+          trap 'rm -rf -- "$secrets_dir"' EXIT
+          printf '%s' "$APK_KEYSTORE_B64" | base64 -d >"$secrets_dir/android.p12"
+          export APK_STORE_PW APK_SIGNING_ALIAS
+          cert="$work/publish/apk-signing-cert.pem"
+          export_apk_certificate "$secrets_dir/android.p12" "$cert"
+          test "$(apk_cert_sha256 "$cert")" = "$ANDROID_CERT_SHA256"
+          export CARGO_TARGET_DIR="$work/cargo"
+          ci/android-native.sh aarch64-linux-android runtime
+          release_path="$work/cargo/aarch64-linux-android/release"
+          (cd android && "$OUTERLOCK_GRADLE" --no-daemon :app:assembleRelease \
+            -PouterlockNativeLib="$release_path/libouterlock.so" \
+            -PouterlockAllowMissingExtras=true \
+            -PouterlockReleaseVersionCode="$SHELL_VERSION_CODE")
+          sign_and_verify_apk "$secrets_dir/android.p12" "$cert" \
+            android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            "$work/publish/outerlock-standalone.apk"
+          unzip -l "$work/publish/outerlock-standalone.apk" | grep 'lib/arm64-v8a/libouterlock.so'
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$work/publish/outerlock-standalone.apk" \
+            | grep -F "package: name='dev.rycont.outerlock' versionCode='$SHELL_VERSION_CODE'"
+          sha256sum "$work/publish/outerlock-standalone.apk" | tee "$work/publish/outerlock-standalone.apk.sha256"
+      - name: Save the signed APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: outerlock-slint-standalone
+          path: ${{ runner.temp }}/outerlock-standalone/publish/
+          if-no-files-found: error
+          retention-days: 7

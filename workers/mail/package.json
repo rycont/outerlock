@@ -1,0 +1,24 @@
+{
+  "name": "outerlock-cf-stage",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0",
+    "cf": "1.1.0",
+    "typescript": "^7.0.2",
+    "vite": "8.1.0",
+    "oxfmt": "0.74.0",
+    "oxlint": "1.89.0"
+  },
+  "scripts": {
+    "native:build": "node ../native-build.mjs build",
+    "native:upload": "node ../native-build.mjs upload",
+    "native:promote": "node ../native-promote.mjs",
+    "native:auto": "node ../native-promote.mjs",
+    "deploy": "npm run check && cf deploy",
+    "dev": "cf dev",
+    "build": "cf build",
+    "check": "oxlint -c ../.oxlintrc.json src && oxfmt -c ../.oxfmtrc.json --check 'src/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'",
+    "format": "oxfmt -c ../.oxfmtrc.json --write 'src/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'"
+  }
+}

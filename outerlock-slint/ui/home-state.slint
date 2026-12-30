@@ -1,0 +1,14 @@
+export enum Screen { home, settings, emergency, cli-install }
+
+export struct HomeState {
+    screen: Screen,
+    signed-in: bool,
+    social: bool,
+    social-confirmed: bool,
+    social-can-open: bool,
+    open-until: string,
+    phone: bool,
+    has-home: bool,
+    preview-home-setup: string,
+    preview-shizuku-connected: bool,
+}

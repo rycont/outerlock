@@ -1,0 +1,44 @@
+[package]
+name = "outerlock-hot-update"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = []
+network = ["dep:ureq"]
+linux-launcher = []
+android-shell = ["dep:jni"]
+android-diagnostic = ["android-shell", "network"]
+manifest-signer = ["p256/pem"]
+
+[dependencies]
+base64 = "0.22.1"
+p256 = { version = "0.13.2", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11.3"
+ureq = { version = "3", optional = true, default-features = false, features = ["rustls"] }
+getrandom = "0.4.4"
+libc = "0.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", optional = true }
+
+[profile.release]
+strip = true
+lto = "thin"
+panic = "abort"
+
+[[bin]]
+name = "outerlock-launcher"
+path = "src/bin/outerlock-launcher.rs"
+required-features = ["network", "linux-launcher"]
+
+[[bin]]
+name = "outerlock-sign-p256"
+path = "src/bin/outerlock-sign-p256.rs"
+required-features = ["manifest-signer"]

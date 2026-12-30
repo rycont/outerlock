@@ -1,0 +1,47 @@
+app-id: dev.rycont.Outerlock
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: outerlock
+appstream-compose: false # Compose explicitly with the SDK appstreamcli below.
+build-options:
+  no-debuginfo: true
+  strip: false
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=x11
+  - --talk-name=org.kde.StatusNotifierWatcher
+modules:
+  - name: outerlock
+    buildsystem: simple
+    build-commands:
+      # The launcher fetches the signed Slint runtime from the release slots.
+      - install -d /app/lib/outerlock
+      - install -Dm755 outerlock /app/lib/outerlock/outerlock
+      - install -Dm644 outerlockexec.so /app/share/outerlock/host-hook/outerlockexec.so
+      - install -Dm644 host-hook.json /app/share/outerlock/host-hook/host-hook.json
+      - install -Dm755 wrapper /app/bin/outerlock
+      - install -Dm644 dev.rycont.Outerlock.desktop /app/share/applications/dev.rycont.Outerlock.desktop
+      - install -Dm644 dev.rycont.Outerlock.svg /app/share/icons/hicolor/scalable/apps/dev.rycont.Outerlock.svg
+      - install -Dm644 release-version.txt /app/share/outerlock/release-version.txt
+      - install -Dm644 dev.rycont.Outerlock.metainfo.xml /app/share/metainfo/dev.rycont.Outerlock.metainfo.xml
+      - appstreamcli compose --no-net --prefix=/app --origin=dev.rycont.Outerlock --data-dir=/app/share/app-info/xmls --icons-dir=/app/share/app-info/icons/flatpak /
+    sources:
+      - type: file
+        path: ../out/flatpak-image/outerlock
+      - type: file
+        path: ../out/host-hook/outerlockexec.so
+      - type: file
+        path: ../out/host-hook/host-hook.json
+      - type: file
+        path: outerlock
+        dest-filename: wrapper
+      - type: file
+        path: dev.rycont.Outerlock.desktop
+      - type: file
+        path: dev.rycont.Outerlock.svg
+      - type: file
+        path: ../out/flatpak-release-metadata/dev.rycont.Outerlock.metainfo.xml
+      - type: file
+        path: ../out/flatpak-release-metadata/release-version.txt

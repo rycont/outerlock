@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+[[ "${RELEASE_ENABLED:-}" == yes ]]
+[[ "${ANDROID_SIGNER_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]
+for var in ANDROID_KEYSTORE_B64 ANDROID_STORE_PASSWORD ANDROID_KEY_PASSWORD; do [[ -n "${!var:-}" ]]; done
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}
+bin=$sdk/build-tools/36.0.0
+src=$PWD/out/clients
+(cd "$src"; sha256sum -c --strict SHA256SUMS)
+[[ "$(<"$src/source.txt")" == "$(git rev-parse HEAD)" ]]
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "$tmp/signing-store"
+unset ANDROID_KEYSTORE_B64
+mkdir -p out/release
+[[ "$("$bin/aapt" dump badging "$src/unsigned.apk" | sed -n '1p')" == "$(<"$src/android-meta.txt")" ]]
+"$bin/zipalign" -c -P 16 4 "$src/unsigned.apk"
+"$bin/apksigner" sign --ks "$tmp/signing-store" --ks-key-alias outerlock --ks-pass env:ANDROID_STORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out out/release/android.apk "$src/unsigned.apk"
+unset ANDROID_STORE_PASSWORD ANDROID_KEY_PASSWORD
+mapfile -t signer < <("$bin/apksigner" verify --print-certs out/release/android.apk | sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p')
+[[ ${#signer[@]} == 1 && ${signer[0]} == "$ANDROID_SIGNER_SHA256" ]]
+"$bin/apksigner" verify out/release/android.apk
+"$bin/zipalign" -c -P 16 4 out/release/android.apk
+cp "$src"/{source.txt,android-meta.txt} out/release/
+printf '%s\n' "${signer[0]}" > out/release/signer-sha256.txt
+(cd out/release; sha256sum android.apk android-meta.txt source.txt signer-sha256.txt > SHA256SUMS)

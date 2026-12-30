@@ -1,0 +1,12 @@
+{
+  "mailSingletonRates": {
+    "playstore": { "numerator": 0, "denominator": 1 },
+    "pkg:com.android.vending": { "numerator": 0, "denominator": 1 }
+  },
+  "legacyRestoreMembership": {
+    "phone": { "packages": ["com.android.vending"] }
+  },
+  "legacyProvisionMembers": {
+    "desktop": { "tools": ["vp", "pnpm"] }
+  }
+}

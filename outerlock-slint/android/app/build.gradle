@@ -1,0 +1,78 @@
+plugins { id 'com.android.application' }
+if (file('google-services.json').isFile()) apply plugin: 'com.google.gms.google-services'
+def runtimeBootstrap = providers.gradleProperty('outerlockBootstrapLib')
+def useRuntimeShell = runtimeBootstrap.isPresent()
+def runtimeDiagnostic = providers.gradleProperty('outerlockDiagnosticRuntime').map { it == 'true' }.getOrElse(false)
+if (runtimeDiagnostic && !useRuntimeShell) throw new GradleException('Emulator diagnostics require their test shell.')
+def runtimeAbi = runtimeDiagnostic ? 'x86_64' : 'arm64-v8a' 
+def productionVersionCode = providers.gradleProperty('outerlockReleaseVersionCode')
+def jniStage = useRuntimeShell ? 'bootstrapJniLibs' : 'bundledJniLibs'
+
+android {
+    namespace 'dev.rycont.outerlock'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'dev.rycont.outerlock'
+        minSdk (useRuntimeShell ? 28 : 26)
+        targetSdk 36
+        versionCode productionVersionCode.getOrElse('1').toInteger()
+        versionName '0.1.0'
+        ndk { abiFilters runtimeAbi }
+        buildConfigField 'boolean', 'RUNTIME_HOT_SWAP', useRuntimeShell.toString()
+        manifestPlaceholders = [outerlockNativeLib: useRuntimeShell ? 'outerlock_bootstrap' : 'outerlock',
+            outerlockCleartext: runtimeDiagnostic.toString()]
+    }
+    buildFeatures { buildConfig true; aidl true }
+    buildTypes {
+        debug { applicationIdSuffix '.slint' }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging {
+        // The user service runs as shell (a different UID) and can only load a
+        // library the package manager extracted into the app's install directory.
+        jniLibs { useLegacyPackaging = true }
+    }
+    sourceSets.main {
+        jniLibs.srcDir(layout.buildDirectory.dir(jniStage).get().asFile)
+        assets.srcDir(layout.buildDirectory.dir('rishAssets').get().asFile)
+    }
+}
+
+dependencies {
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+    implementation 'androidx.work:work-runtime:2.11.0'
+    implementation 'androidx.credentials:credentials:1.5.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+    implementation platform('com.google.firebase:firebase-bom:34.7.0')
+    implementation 'com.google.firebase:firebase-messaging'
+}
+
+def rustLib = providers.gradleProperty('outerlockNativeLib')
+def rishDex = providers.gradleProperty('outerlockRishDex')
+def stageNative = tasks.register('stageOuterlockNative', Sync) {
+    if (useRuntimeShell) from(file(runtimeBootstrap.get())) { rename { 'libouterlock_bootstrap.so' } }
+    else if (rustLib.isPresent()) from(file(rustLib.get())) { rename { 'libouterlock.so' } }
+    into(layout.buildDirectory.dir(jniStage + "/" + runtimeAbi))
+}
+def stageRish = tasks.register('stageOuterlockRish', Sync) {
+    onlyIf { rishDex.isPresent() }
+    if (rishDex.isPresent()) from(file(rishDex.get())) { rename { 'rish_shizuku.dex' } }
+    into(layout.buildDirectory.dir('rishAssets'))
+}
+tasks.named('preBuild') { dependsOn(stageNative, stageRish) }
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    doFirst {
+        if (runtimeDiagnostic) throw new GradleException('Emulator diagnostics cannot build a release APK.')
+        if (!productionVersionCode.isPresent()) throw new GradleException('Release requires an explicit outerlockReleaseVersionCode.')
+        if (useRuntimeShell && !file(runtimeBootstrap.get()).isFile()) throw new GradleException('Runtime shell bootstrap not found.')
+        def allowMissingExtras = providers.gradleProperty('outerlockAllowMissingExtras').map { it == 'true' }.getOrElse(false)
+        if (!useRuntimeShell && !rustLib.isPresent()) throw new GradleException('Release requires the runtime native library.')
+        if (!allowMissingExtras && (!file('google-services.json').isFile() || !rishDex.isPresent())) {
+            throw new GradleException('Release requires matching Firebase configuration and the verified official Shizuku rish DEX.')
+        }
+    }
+}

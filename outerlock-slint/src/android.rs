@@ -1,0 +1,449 @@
+use crate::{
+    api::Error,
+    controller::Command,
+    model::LockState,
+    passkey::{self, BrowserResult, LoginAttempt},
+    platform::Platform,
+};
+use jni::{
+    JNIEnv, JavaVM,
+    objects::{GlobalRef, JObject, JString, JValue},
+    sys::{JNI_FALSE, JNI_TRUE, jboolean, jint},
+};
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, Mutex, mpsc::Sender},
+};
+use zeroize::Zeroizing;
+
+struct Phone {
+    vm: JavaVM,
+    object: GlobalRef,
+}
+impl Phone {
+    fn from_java(env: &mut JNIEnv<'_>, services: &JObject<'_>) -> Result<Self, Error> {
+        Ok(Self {
+            vm: env.get_java_vm().map_err(|_| Error::Store)?,
+            object: env.new_global_ref(services).map_err(|_| Error::Store)?,
+        })
+    }
+    fn call<T>(
+        &self,
+        work: impl FnOnce(&mut JNIEnv<'_>, &JObject<'_>) -> jni::errors::Result<T>,
+    ) -> Result<T, Error> {
+        let mut attached = self.vm.attach_current_thread().map_err(|_| Error::Store)?;
+        let result = attached.with_local_frame(8, |env| work(env, self.object.as_obj()));
+        if attached.exception_check().unwrap_or(false) {
+            let _ = attached.exception_clear();
+            return Err(Error::Store);
+        }
+        result.map_err(|_| Error::Store)
+    }
+    fn text(&self, method: &str) -> Result<String, Error> {
+        self.call(|env, o| {
+            let j = JString::from(
+                env.call_method(o, method, "()Ljava/lang/String;", &[])?
+                    .l()?,
+            );
+            if j.is_null() {
+                return Err(jni::errors::Error::NullPtr("Java result"));
+            }
+            Ok(env.get_string(&j)?.into())
+        })
+    }
+    fn bool(&self, name: &str) -> bool {
+        self.call(|env, o| env.call_method(o, name, "()Z", &[])?.z())
+            .unwrap_or(false)
+    }
+    fn put(&self, name: &str, value: &str) -> Result<(), Error> {
+        self.call(|env, o| {
+            let s = env.new_string(value)?;
+            env.call_method(o, name, "(Ljava/lang/String;)Z", &[JValue::Object(&s)])?
+                .z()
+        })?
+        .then_some(())
+        .ok_or(Error::Store)
+    }
+}
+impl Platform for Phone {
+    fn is_phone(&self) -> bool {
+        true
+    }
+    fn application_label(&self, package: &str) -> Option<String> {
+        self.call(|env, object| {
+            let input = env.new_string(package)?;
+            let result = JString::from(
+                env.call_method(
+                    object,
+                    "applicationLabel",
+                    "(Ljava/lang/String;)Ljava/lang/String;",
+                    &[JValue::Object(&input)],
+                )?
+                .l()?,
+            );
+            if result.is_null() {
+                return Ok(None);
+            }
+            Ok(Some(env.get_string(&result)?.into()))
+        })
+        .ok()
+        .flatten()
+    }
+    fn signal_runtime_ready(&self) {
+        let _ = self.bool("runtimeReady");
+    }
+    fn ui_is_active(&self) -> bool {
+        self.bool("uiIsActive")
+    }
+    fn read_session(&self) -> Result<Option<Zeroizing<String>>, Error> {
+        self.text("loadOwnerSession")
+            .map(|s| (!s.is_empty()).then(|| Zeroizing::new(s)))
+    }
+    fn save_session(&self, token: &str) -> Result<(), Error> {
+        self.put("saveOwnerSession", token)
+    }
+    fn begin_passkey(
+        &self,
+        attempt: &LoginAttempt,
+        commands: Sender<Command>,
+    ) -> Result<(), Error> {
+        let options = attempt.credential_options()?;
+        *AUTH_CALLBACK.lock().map_err(|_| Error::Store)? =
+            Some((attempt.flow_id().to_owned(), commands));
+        let started = self.call(|env, o| {
+            let flow = env.new_string(attempt.flow_id())?;
+            let json = env.new_string(&options)?;
+            env.call_method(
+                o,
+                "requestPasskey",
+                "(Ljava/lang/String;Ljava/lang/String;)Z",
+                &[JValue::Object(&flow), JValue::Object(&json)],
+            )?
+            .z()
+        });
+        if started.unwrap_or(false) {
+            Ok(())
+        } else {
+            if let Ok(mut target) = AUTH_CALLBACK.lock() {
+                *target = None;
+            }
+            Err(Error::Store)
+        }
+    }
+    fn notify(&self, locked: bool) {
+        // Only the push path calls this, and it passes the state the server just
+        // returned. No local comparison decides whether a notification appears.
+        let _ = self.call(|env, o| {
+            env.call_method(o, "notifyLock", "(Z)V", &[JValue::Bool(u8::from(locked))])
+                .map(|_| ())
+        });
+    }
+    fn apply_phone_policy(&self, packages: &BTreeSet<String>) -> Result<Option<&'static str>, String> {
+        crate::alog!("apply: {} packages wanted", packages.len());
+        // 셸 서비스가 붙어 있으면 IPackageManager로 직접 맞춘다. 붙지 않았거나 실패하면
+        // 아래 rish 경로가 그대로 맡는다(그 경로가 없어지기 전까지는 항상 남는 폴백).
+        match self.apply_via_service(packages) {
+            Some(applied) => {
+                crate::alog!(
+                    "apply: service path -> {}",
+                    match &applied {
+                        Ok(None) => "applied and confirmed".to_string(),
+                        Ok(Some(reason)) => format!("unconfirmed: {reason}"),
+                        Err(error) => format!("failed: {error}"),
+                    }
+                );
+                return applied;
+            }
+            None => crate::alog!("apply: service path unavailable, using rish"),
+        }
+        let dex = self
+            .text("rishDexPath")
+            .map_err(|_| crate::android_rish::DEX_UNAVAILABLE.to_string())?;
+        let result = crate::android_rish::apply(&dex, packages);
+        // A path that only says "I ran" is not an apply. The rish path re-reads the
+        // device and reports what it found, and so does this line.
+        crate::alog!(
+            "apply: rish path -> {}",
+            match &result {
+                Ok(None) => "applied and confirmed".to_string(),
+                Ok(Some(reason)) => format!("unconfirmed: {reason}"),
+                Err(error) => format!("failed: {error}"),
+            }
+        );
+        result
+    }
+    fn reconcile_phone(&self, state: &LockState) -> Result<(), String> {
+        // 집행은 Rust가 직접 하고, 알람·알림은 이 경로에 없다. 알림은 푸시를 받은
+        // 작업이 서버 응답으로 만들고, 기기 상태를 다시 읽어 확인하는 것도 여기다.
+        let store = self.apply_phone_policy(&state.packages)?;
+        store.map_or(Ok(()), |reason| Err(reason.to_string()))
+    }
+    fn register_home(&self, id: &str) -> Result<(), Error> {
+        self.put("registerHome", id)
+    }
+    fn has_home(&self) -> bool {
+        self.bool("hasHome")
+    }
+    fn current_home(&self, id: &str) -> bool {
+        self.put("currentHome", id).is_ok()
+    }
+    fn owner_paired(&self) -> bool {
+        self.bool("ownerPaired")
+    }
+}
+
+type AuthCallback = (String, Sender<Command>);
+static AUTH_CALLBACK: Mutex<Option<AuthCallback>> = Mutex::new(None);
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_rycont_outerlock_OuterlockActivity_nativePasskeyResult(
+    mut env: JNIEnv<'_>,
+    _class: JObject<'_>,
+    flow: JString<'_>,
+    assertion: JString<'_>,
+    cancelled: jboolean,
+) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Ok(flow) = env.get_string(&flow) else {
+            return;
+        };
+        let flow: String = flow.into();
+        if !passkey::valid_flow_id(&flow) {
+            return;
+        }
+        let command = if assertion.is_null() {
+            Command::AuthAborted(flow.clone(), cancelled != JNI_FALSE)
+        } else {
+            let Ok(assertion) = env.get_string(&assertion) else {
+                return;
+            };
+            let assertion: String = assertion.into();
+            let Ok(result) = BrowserResult::native(flow.clone(), &assertion) else {
+                return;
+            };
+            Command::AuthResult(result)
+        };
+        let Ok(mut target) = AUTH_CALLBACK.lock() else {
+            return;
+        };
+        if target.as_ref().is_some_and(|(current, _)| current == &flow)
+            && let Some((_, tx)) = target.take()
+        {
+            let _ = tx.send(command);
+        }
+    }));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn outerlock_runtime_abi() -> u32 {
+    1
+}
+
+#[unsafe(no_mangle)]
+fn android_main(app: slint::android::AndroidApp) {
+    let phone = (|| -> Result<Phone, Error> {
+        // The platform owns the Activity reference. Copy it to a separately owned services GlobalRef.
+        let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }.map_err(|_| Error::Store)?;
+        let mut env = vm.attach_current_thread().map_err(|_| Error::Store)?;
+        let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
+        let services = env
+            .call_method(
+                &activity,
+                "services",
+                "()Ldev/rycont/outerlock/PhoneServices;",
+                &[],
+            )
+            .and_then(|v| v.l())
+            .map_err(|_| Error::Store)?;
+        Phone::from_java(&mut env, &services)
+    })();
+    let Ok(phone) = phone else {
+        return;
+    };
+    if slint::android::init(app).is_err() {
+        return;
+    }
+    let _ = phone.call(|env, o| {
+        env.call_method(o, "requestNotifications", "()V", &[])?;
+        Ok(())
+    });
+    let _ = crate::window(Arc::new(phone));
+    if let Ok(mut target) = AUTH_CALLBACK.lock() {
+        *target = None;
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_rycont_outerlock_OuterlockJobs_runNative(
+    mut env: JNIEnv<'_>,
+    _class: JObject<'_>,
+    services: JObject<'_>,
+    work: jint,
+) -> jboolean {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let phone = Phone::from_java(&mut env, &services)?;
+        crate::controller::phone_background(&phone, work)
+    }));
+    crate::alog!("work {} -> {:?}", work, result.as_ref().map(|r| r.is_ok()));
+    if matches!(result, Ok(Ok(()))) {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_rycont_outerlock_HomeReceiver_runArrival(
+    mut env: JNIEnv<'_>,
+    _class: JObject<'_>,
+    services: JObject<'_>,
+    generation: JString<'_>,
+) -> jboolean {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let id: String = env
+            .get_string(&generation)
+            .map_err(|_| Error::Store)?
+            .into();
+        let phone = Phone::from_java(&mut env, &services)?;
+        crate::controller::phone_home_arrival(&phone, &id)
+    }));
+    if matches!(result, Ok(Ok(()))) {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
+    }
+}
+
+impl Phone {
+    /// 서비스 경로. 서비스가 없으면 None을 돌려 rish 폴백으로 넘긴다.
+    fn apply_via_service(
+        &self,
+        packages: &BTreeSet<String>,
+    ) -> Option<Result<Option<&'static str>, String>> {
+        use crate::shell_service::{self, Request};
+        let desired: Vec<String> = packages.iter().cloned().collect();
+        let mut asked = desired.clone();
+        if !asked.iter().any(|name| name == crate::lock_plan::PLAY_STORE) {
+            asked.push(crate::lock_plan::PLAY_STORE.to_string());
+        }
+        let state = self.service_reply(&Request::State { packages: asked.clone() })?;
+        if !state.ok {
+            return None;
+        }
+        let own = self.service_own_package();
+        // The server's list can name apps this device does not have. Skip them
+        // instead of asking the package manager to suspend something absent.
+        let installed: BTreeSet<String> = state
+            .packages
+            .iter()
+            .filter(|entry| entry.installed)
+            .map(|entry| entry.name.clone())
+            .collect();
+        let suspended: BTreeSet<String> = state
+            .packages
+            .iter()
+            .filter(|entry| entry.installed && entry.suspended)
+            .map(|entry| entry.name.clone())
+            .collect();
+        let (mut suspend, mut unsuspend) =
+            crate::lock_plan::plan(packages, &suspended, own.as_deref());
+        suspend.retain(|name| installed.contains(name));
+        unsuspend.retain(|name| installed.contains(name));
+        crate::alog!(
+            "apply: service state asked={} installed={} suspended={}",
+            state.packages.len(),
+            installed.len(),
+            suspended.len()
+        );
+        let mut failed: Vec<String> = Vec::new();
+        if !suspend.is_empty() {
+            let reply = self.service_reply(&Request::Suspend { packages: suspend.clone() })?;
+            if !reply.ok {
+                return Some(Err(reply.error.unwrap_or_else(|| crate::android_rish::APPLY_FAILED.into())));
+            }
+            failed.extend(reply.refused);
+        }
+        if !unsuspend.is_empty() {
+            let reply = self.service_reply(&Request::Unsuspend { packages: unsuspend.clone() })?;
+            if !reply.ok {
+                return Some(Err(reply.error.unwrap_or_else(|| crate::android_rish::APPLY_FAILED.into())));
+            }
+            failed.extend(reply.refused);
+        }
+        // 스토어: 목록에 있으면 끄고, 없으면 서스펜드와 비활성을 모두 되돌린다.
+        if let Some(store) = state
+            .packages
+            .iter()
+            .find(|entry| entry.name == crate::lock_plan::PLAY_STORE)
+        {
+            if store.installed {
+                let wanted = packages.contains(crate::lock_plan::PLAY_STORE);
+                let mut commands = Vec::new();
+                if wanted {
+                    if !store.suspended && store.enabled != 3 {
+                        commands.push(Request::SetEnabled {
+                            package: crate::lock_plan::PLAY_STORE.to_string(),
+                            state: 3,
+                        });
+                    }
+                } else {
+                    if store.suspended {
+                        commands.push(Request::Unsuspend {
+                            packages: vec![crate::lock_plan::PLAY_STORE.to_string()],
+                        });
+                    }
+                    if matches!(store.enabled, 2 | 3) {
+                        commands.push(Request::SetEnabled {
+                            package: crate::lock_plan::PLAY_STORE.to_string(),
+                            state: 1,
+                        });
+                    }
+                }
+                let mut store_failed = false;
+                for command in commands {
+                    match self.service_reply(&command) {
+                        Some(reply) if reply.ok => {}
+                        _ => store_failed = true,
+                    }
+                }
+                if store_failed {
+                    return Some(Ok(Some(crate::android_rish::STORE_FAILED)));
+                }
+            }
+        }
+        // The device decides whether the apply worked: re-read the packages we
+        // just changed and fail loudly when it does not agree.
+        if !suspend.is_empty() || !unsuspend.is_empty() {
+            let after = self.service_reply(&Request::State { packages: asked })?;
+            let now_suspended: BTreeSet<String> = after
+                .packages
+                .iter()
+                .filter(|entry| entry.installed && entry.suspended)
+                .map(|entry| entry.name.clone())
+                .collect();
+            let wrong = !after.ok
+                || suspend.iter().any(|name| !now_suspended.contains(name))
+                || unsuspend.iter().any(|name| now_suspended.contains(name));
+            if wrong {
+                return Some(Err(crate::android_rish::APPLY_FAILED.to_string()));
+            }
+        }
+        if !failed.is_empty() {
+            return Some(Err(crate::android_rish::APPLY_FAILED.to_string()));
+        }
+        let _ = shell_service::own_package;
+        Some(Ok(None))
+    }
+
+    fn service_reply(&self, request: &crate::shell_service::Request) -> Option<crate::shell_service::Reply> {
+        self.call(|env, _| {
+            crate::shell_service::call(env, request)
+                .map_err(|_| jni::errors::Error::JniCall(jni::errors::JniError::Unknown))
+        })
+        .ok()
+    }
+
+    fn service_own_package(&self) -> Option<String> {
+        self.call(|env, _| Ok(crate::shell_service::own_package(env))).ok().flatten()
+    }
+}

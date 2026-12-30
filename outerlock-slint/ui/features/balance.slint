@@ -1,0 +1,22 @@
+import { Screen, HomeState } from "../home-state.slint";
+import { Theme, Note, Heading, Card } from "../primitives.slint";
+
+export global BalanceHome {
+    public pure function shows-card(s: HomeState) -> bool { return s.signed-in && s.screen == Screen.home; }
+}
+export component BalanceCard inherits Card {
+    in property <string> balance;
+    in property <length> window-width;
+    VerticalLayout {
+        spacing: 8px;
+        Heading { text: "시간 잔액"; }
+        if root.balance != "" : Text {
+            text: root.balance;
+            color: Theme.ink;
+            font-size: root.window-width < 320px ? 32px : 40px;
+            font-weight: 700;
+            wrap: word-wrap;
+        }
+        if root.balance == "" : Note { text: "시간 잔액을 확인하고 있어요."; }
+    }
+}

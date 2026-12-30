@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Outerlock
+Exec=outerlock %u
+Terminal=false
+Categories=Utility;
+MimeType=x-scheme-handler/outerlock;
