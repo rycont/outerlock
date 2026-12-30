@@ -96,6 +96,27 @@ describe('the lock', () => {
         expect((rows[0] as any).delta_seconds).toBeLessThanOrEqual(0)
     })
 
+    it('closes what it allowed when the mode is switched off', async () => {
+        const until = Date.now() + 120_000
+        await call(
+            router.unlockSet,
+            { until, rate: { num: 0, den: 1 } },
+            { context: context() },
+        )
+        expect((await call(router.unlock, undefined, { context: context() })).locked).toBe(false)
+        await call(
+            router.featureClear,
+            { name: 'social-mode' },
+            { context: context() },
+        )
+        expect((await call(router.unlock, undefined, { context: context() })).locked).toBe(true)
+        await call(
+            router.featureSet,
+            { name: 'social-mode', enabled: true },
+            { context: context() },
+        )
+    })
+
     it('keeps the balance through the balance endpoint', async () => {
         const before = await call(router.balanceView, undefined, { context: context() })
         const after = await call(
