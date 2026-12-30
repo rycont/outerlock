@@ -18,7 +18,6 @@ export default defineConfig({
             LOCK: bindings.kv({ id: '<SET_AT_DEPLOY>' }),
             RELEASES: bindings.r2({ name: 'outerlock-releases' }),
             EMAIL: bindings.sendEmail({}),
-            INBOX: bindings.kv({ id: '<SET_AT_DEPLOY>' }),
             ALLOWED_FROM: bindings.text('<SET_AT_DEPLOY>'),
             MAIL_COMMAND_TO: bindings.text('<SET_AT_DEPLOY>'),
             NEXTDNS_API_KEY: bindings.secret(),

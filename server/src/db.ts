@@ -7,7 +7,6 @@ export interface Env {
     AUTHORITY: D1Database
     LOCK: KVNamespace
     RELEASES: R2Bucket
-    INBOX: KVNamespace
     ALLOWED_FROM: string
     MAIL_COMMAND_TO: string
     PASSKEY_ORIGIN: string

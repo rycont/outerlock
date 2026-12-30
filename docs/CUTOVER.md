@@ -16,8 +16,7 @@ lock working the whole way and leaves every old row readable.
 
 ## 2. Bindings
 
-The new server reads: `AUTHORITY` (D1), `LOCK` (KV), `INBOX` (KV), `RELEASES`
-(R2), `EMAIL` (send_email), `ALLOWED_FROM`, `MAIL_COMMAND_TO`, `NEXTDNS_API_KEY`,
+The new server reads: `AUTHORITY` (D1), `LOCK` (KV), `RELEASES` (R2), `EMAIL` (send_email), `ALLOWED_FROM`, `MAIL_COMMAND_TO`, `NEXTDNS_API_KEY`,
 `FCM_SERVICE_ACCOUNT`, `PASSKEY_ORIGIN`, `ENROL_SECRET`. Nothing else.
 
 ## 3. Migration

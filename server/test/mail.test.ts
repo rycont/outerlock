@@ -56,7 +56,6 @@ beforeAll(() => {
         PASSKEY_ORIGIN: ORIGIN,
         ALLOWED_FROM: ALLOWED,
         MAIL_COMMAND_TO: COMMANDS,
-        INBOX: { put: async () => {} },
     }
     database.exec(`
 CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL, groups TEXT NOT NULL) STRICT;
