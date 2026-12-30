@@ -6,7 +6,7 @@ import { FEATURES } from '../features.ts'
 
 /** PUT /feature-state {name, enabled}: set one switch. */
 export const featureSet = base
-    .route({ method: 'PUT', path: '/feature-state', operationId: 'featureSet' })
+    .route({ method: 'PUT', path: '/feature-state' })
     .use(owner)
     .input(
         valibot.strictObject({

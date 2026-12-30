@@ -6,7 +6,7 @@ import { ledger } from '../schema.ts'
 
 /** POST /balance {deltaSeconds, reason}: one owner entry. */
 export const balanceAppend = base
-    .route({ method: 'POST', path: '/balance', operationId: 'balanceAppend' })
+    .route({ method: 'POST', path: '/balance' })
     .use(owner)
     .input(
         valibot.strictObject({

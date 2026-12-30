@@ -8,7 +8,7 @@ import { catalog, current } from '../state.ts'
  * not cover, which is the whole catalog when nothing is open.
  */
 export const locked = base
-    .route({ method: 'GET', path: '/locked', operationId: 'locked' })
+    .route({ method: 'GET', path: '/locked' })
     .output(
         valibot.array(
             valibot.object({

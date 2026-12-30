@@ -6,7 +6,7 @@ import { ledger } from '../schema.ts'
 
 /** GET /balance: what is left. */
 export const balanceView = base
-    .route({ method: 'GET', path: '/balance', operationId: 'balance' })
+    .route({ method: 'GET', path: '/balance' })
     .use(owner)
     .output(valibot.object({ balanceSeconds: valibot.number() }))
     .handler(async ({ context }) => ({

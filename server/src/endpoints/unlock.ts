@@ -8,7 +8,7 @@ import { notify } from '../push.ts'
 
 /** GET /unlock: the session view the app renders. */
 export const unlock = base
-    .route({ method: 'GET', path: '/unlock', operationId: 'unlockView' })
+    .route({ method: 'GET', path: '/unlock' })
     .use(owner)
     .output(
         valibot.object({

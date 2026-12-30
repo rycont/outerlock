@@ -13,7 +13,7 @@ import { sync } from '../nextdns.ts'
  * books what was actually open.
  */
 export const unlockSet = base
-    .route({ method: 'POST', path: '/unlock', operationId: 'unlockSet' })
+    .route({ method: 'POST', path: '/unlock' })
     .use(owner)
     .input(
         valibot.strictObject({

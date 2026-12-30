@@ -6,7 +6,7 @@ import { devices } from '../schema.ts'
 
 /** DELETE /device?id=: forget one device. */
 export const deviceRemove = base
-    .route({ method: 'DELETE', path: '/device', operationId: 'deviceRemove' })
+    .route({ method: 'DELETE', path: '/device' })
     .use(owner)
     .input(valibot.object({ id: valibot.string() }))
     .output(valibot.object({ removed: valibot.boolean() }))

@@ -9,7 +9,6 @@ export const featureClear = base
     .route({
         method: 'DELETE',
         path: '/feature-state',
-        operationId: 'featureClear',
     })
     .use(owner)
     .input(valibot.object({ name: valibot.string() }))

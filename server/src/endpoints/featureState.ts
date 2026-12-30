@@ -15,7 +15,6 @@ export const featureState = base
     .route({
         method: 'GET',
         path: '/feature-state',
-        operationId: 'featureState',
     })
     .use(owner)
     .output(

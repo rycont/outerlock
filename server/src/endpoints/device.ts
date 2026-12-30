@@ -7,7 +7,7 @@ import { devices } from '../schema.ts'
 
 /** POST /device {platform, fcmToken}: remember where to push. */
 export const device = base
-    .route({ method: 'POST', path: '/device', operationId: 'device' })
+    .route({ method: 'POST', path: '/device' })
     .use(owner)
     .input(
         valibot.strictObject({
