@@ -3,7 +3,7 @@ import { and, eq, gt, isNull } from 'drizzle-orm'
 import { db, type Env } from './db.ts'
 import { ledger, sessions } from './schema.ts'
 import { current, close } from './state.ts'
-import { notify } from './push.ts'
+import { send } from './fcm.ts'
 import { sync } from './nextdns.ts'
 
 export async function minute(env: Env, ctx: ExecutionContext) {
@@ -19,7 +19,7 @@ export async function minute(env: Env, ctx: ExecutionContext) {
         if (open) await close(store, open, row.endsAt)
     }
     if (expired.length) {
-        ctx.waitUntil(notify(env, ctx))
+        ctx.waitUntil(send(env, ctx))
         ctx.waitUntil(sync(env))
     }
 }
@@ -41,7 +41,7 @@ export async function noon(env: Env, ctx: ExecutionContext) {
             rateDen: 1,
             wildcard: 1,
         })
-    ctx.waitUntil(notify(env, ctx))
+    ctx.waitUntil(send(env, ctx))
     ctx.waitUntil(sync(env))
 }
 

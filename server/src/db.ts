@@ -15,5 +15,4 @@ export interface Env {
     NEXTDNS_API_BASE?: string
     NEXTDNS_DRYRUN?: string
     FCM_SERVICE_ACCOUNT?: string
-    EMAIL?: SendEmail
 }

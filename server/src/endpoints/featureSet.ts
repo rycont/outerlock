@@ -4,7 +4,7 @@ import { db } from '../db.ts'
 import { featureState } from '../schema.ts'
 import { FEATURES, SOCIAL_MODE } from '../features.ts'
 import { close, current } from '../state.ts'
-import { notify } from '../push.ts'
+import { send } from '../fcm.ts'
 import { sync } from '../nextdns.ts'
 
 /** PUT /feature-state {name, enabled}: set one switch. */
@@ -40,7 +40,7 @@ export const featureSet = base
         if (!input.enabled && input.name === SOCIAL_MODE) {
             const open = await current(store)
             if (open) await close(store, open, now)
-            context.ctx.waitUntil(notify(context.env, context.ctx))
+            context.ctx.waitUntil(send(context.env, context.ctx))
             context.ctx.waitUntil(sync(context.env))
         }
         return { name: input.name, enabled: input.enabled }

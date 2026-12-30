@@ -7,7 +7,7 @@ import { balance, close, current } from '../state.ts'
 import { featureState } from '../schema.ts'
 import { SOCIAL_MODE } from '../features.ts'
 import { sessions } from '../schema.ts'
-import { notify } from '../push.ts'
+import { send } from '../fcm.ts'
 import { sync } from '../nextdns.ts'
 
 /**
@@ -45,7 +45,7 @@ export const unlockSet = base
         const open = await current(store, now)
         if (input.until <= now) {
             if (open) await close(store, open, now)
-            context.ctx.waitUntil(notify(context.env, context.ctx))
+            context.ctx.waitUntil(send(context.env, context.ctx))
             context.ctx.waitUntil(sync(context.env))
             return { locked: true, relockAt: null }
         }
@@ -72,7 +72,7 @@ export const unlockSet = base
             rateDen: rate.den,
             wildcard: 1,
         })
-        context.ctx.waitUntil(notify(context.env, context.ctx))
+        context.ctx.waitUntil(send(context.env, context.ctx))
         context.ctx.waitUntil(sync(context.env))
         return { locked: false, relockAt: input.until }
     })

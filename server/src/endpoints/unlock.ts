@@ -4,7 +4,6 @@ import { base, owner, refuse } from '../auth.ts'
 import { db } from '../db.ts'
 import { catalog, current } from '../state.ts'
 import { sessions } from '../schema.ts'
-import { notify } from '../push.ts'
 
 /** GET /unlock: the session view the app renders. */
 export const unlock = base
