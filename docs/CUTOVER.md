@@ -44,20 +44,23 @@ The cutover itself is data only, in two steps around that generated schema:
 
 Nothing is dropped; reversing means renaming back.
 
-Run these three steps once, from the NAS, before the first deploy, with the same
-commands the deploy uses so `d1_migrations` stays the one record of what has been
-applied:
+These three steps are not run by hand. The first build runs `npm run deploy`,
+and `server/scripts/deploy.sh` runs them from its guarded cutover branch:
+`1-rename`, then `cf d1 migrations apply` over `migrations/`, then `2-copy`,
+then `cf deploy`, all inside one CI run. The old worker loses its tables at
+`1-rename` and is replaced at `cf deploy`, so the fail-closed window is the span
+between those two points in that one run, and nothing outside it can widen it.
 
-```sh
-cf d1 migrations apply "$OUTERLOCK_D1_ID" --dir server/migrations/cutover --pattern 'server/migrations/cutover/1-*.sql'
-cf d1 migrations apply "$OUTERLOCK_D1_ID" --dir server/migrations
-cf d1 migrations apply "$OUTERLOCK_D1_ID" --dir server/migrations/cutover --pattern 'server/migrations/cutover/2-*.sql'
-```
+The guard asks the database whether the old shape is still in place (`entities`
+present, `legacy_entities` absent) rather than whether `legacy_*` tables exist,
+because those are kept forever and `2-copy` is a plain `INSERT`: a looser guard
+would copy the ledger a second time. It was checked against a local D1 seeded
+with the old shape, including the second-pass no-op.
 
-Never by hand and never with `drizzle-kit migrate`: the deploy's apply would
-retry an unrecorded migration and fail. The deploy below repeats these behind a
-guard that finds them done and skips; delete that branch of
-`server/scripts/deploy.sh` once the cutover has succeeded.
+Because the same `cf d1 migrations apply` records each step in `d1_migrations`,
+never apply these by hand and never with `drizzle-kit migrate`; an unrecorded
+migration makes the deploy's apply retry it and fail. Delete the cutover branch
+of `server/scripts/deploy.sh` once the cutover has succeeded.
 
 Check afterwards: `entities` holds every lock target with its kind, `sessions`
 holds the one live session, `ledger` has the same balance as before, and
@@ -86,8 +89,7 @@ later deploy uses. There is no manual `cf deploy` from the NAS.
 
 Order:
 
-1. Finish every push to `main`. Nothing may be pushed after the trigger exists
-   until the migration is done.
+1. Finish every push to `main`.
 2. Create the build configuration once, from the NAS:
 
        cf builds workers create outerlock \
@@ -101,13 +103,12 @@ Order:
          --previews-base-config-deploy-command "npm run deploy" \
          --previews-base-config-build-token-uuid <build token>
 
-   The build token comes from `cf builds tokens list` (one exists:
-   `609af242-81d1-41ae-b4d3-e7073dd448bb`); `cf builds tokens create` mints a
-   fresh one if it should be per-project. No dashboard step is needed for it.
+   Mint a fresh build token for this project with `cf builds tokens create`;
+   `cf builds tokens list` shows the existing ones.
 
-   `npm run deploy` runs the migrations too, and the build token Workers Builds
-   mints for itself carries no D1 scope. So the trigger also needs
-   `CLOUDFLARE_API_TOKEN` with Workers Scripts Write and D1 Write, made with:
+   `npm run deploy` runs the migrations, and the build token Workers Builds
+   mints for itself carries no D1 scope, so the trigger also needs
+   `CLOUDFLARE_API_TOKEN` with Workers Scripts Write and D1 Write:
 
        cf accounts tokens create --name outerlock-deploy \
          --policies '[{"effect":"allow",
@@ -115,59 +116,32 @@ Order:
                                 {"id":"09b2857d1c31407795e75e3fed8617a1"}],
            "resources":{"com.cloudflare.api.account.151c47aea09345bea53fef9648b8b958":"*"}}]'
 
-   (`e086da7e…` is Workers Scripts Write, `09b2857d…` is D1 Write.) Put the
-   returned value into the build configuration's environment as
-   `CLOUDFLARE_API_TOKEN`, together with
-   `CLOUDFLARE_ACCOUNT_ID=151c47aea09345bea53fef9648b8b958`, and set
+   (`e086da7e…` is Workers Scripts Write, `09b2857d…` is D1 Write.) Set it in
+   the build configuration's environment together with
+   `CLOUDFLARE_ACCOUNT_ID=151c47aea09345bea53fef9648b8b958`,
    `NEXTDNS_API_KEY`, `FCM_SERVICE_ACCOUNT`, `PASSKEY_ORIGIN` and
-   `ENROL_SECRET` the same way. `NEXTDNS_DRYRUN` starts at `1`: the first sync
-   after the cutover is when the live block list changes shape, so it is read
-   before it applies. Mint a fresh build token for this project with
-   `cf builds tokens create` rather than reusing another project's.
-
-**Push freeze.** Between step 2 and step 5 nobody pushes to `main` except the
-agent running this runbook. Any push in that window deploys the new server onto
-a database that has not been migrated yet.
-3. Run the D1 migration (section 3) with the `cf` CLI login from the NAS
-   (`cf d1 query`); its OAuth scopes include `d1: write` and
-   `workers-scripts: write`, so no separate token is needed. `cf accounts tokens`
-   can mint a scoped API token instead if one is wanted. The old worker loses
-   its tables here, so the lock is fail-closed for the seconds it takes.
-4. Fire the build: `cf builds create outerlock`, or retry the head commit.
-5. Verify `/locked`, `/feature-state` and `/releases/manifest` on the new
-   worker, then push the client commits.
+   `ENROL_SECRET`. The two secret values are staged on the NAS workmachine at
+   `/root/outerlock/secrets/fcm-service-account.json` and
+   `/root/outerlock/secrets/nextdns-api-key`; read each once when filling the
+   environment and never print it. `NEXTDNS_DRYRUN` starts at `1`: the first
+   sync after the cutover is when the live block list changes shape, so it is
+   read before it applies.
+3. Fire the build: `cf builds create outerlock`. Its `npm run deploy` runs the
+   guarded cutover (section 3) and then deploys.
+4. Verify `/locked`, `/feature-state` and `/releases/manifest` on the new
+   worker.
+5. Push the client commits.
 6. Read the first NextDNS sync log. It must show the intended catalog: the dns
-   entities, including the five domains that are blocked at both layers
-   (`arxiv.org`, `hf.co`, `huggingface.co`, `huggingface.com`,
-   `wikipedia.org`), and the pluck lines as network entities, with
-   `google.com/search` style entries staying URL-scoped. When it matches, set
-   `NEXTDNS_DRYRUN=0`, redeploy through the same build path, and confirm the
-   real sync applies that diff. This is the last cutover step.
+   entities, including the five domains blocked at both layers (`arxiv.org`,
+   `hf.co`, `huggingface.co`, `huggingface.com`, `wikipedia.org`), and the pluck
+   lines as network entities, with `google.com/search` style entries staying
+   URL-scoped. When it matches, set `NEXTDNS_DRYRUN=0`, redeploy through the
+   same build path, and confirm the real sync applies that diff.
+7. Delete the old KV state (section 9).
 
-The Relay Durable Object class is declared through `exports` in the config;
-dropping the declaration is what removes it. Confirm it in the build output
-(`exports reconciliation`) — the class must be gone when the run ends. Its
-storage held the old passkeys and sessions; he agreed to re-enrol instead of
-copying them.
-
-Before the first real build, run `cf deploy --dry-run` from `server/` with the
-generated config and read the output. It must not contain an `Autoconfig` line:
-when it does, the CLI ignored `cloudflare.config.template.ts` and guessed the
-settings itself, and the build would deploy without the D1 and R2 bindings. The
-config is generated at build time by `ci/worker-production-config.py` from the
-template with the live values filled in (D1
-`51b37738-ec32-41b8-b0ed-8bc2365e0ca3`, R2 `outerlock-releases`,
-`ALLOWED_FROM=rico_@mail.instinct.com`,
-`MAIL_COMMAND_TO=outerlock@outerlock.postica.app`); secrets come from the
-deployment environment and never enter the repository.
-
-The release manifest moved to R2, so the publish script changes with it. The
-one that publishes today is `/root/outerlock/rel59-b.sh` on the NAS: it uploads
-the artifact to `outerlock-releases` and then writes the manifest into KV. It
-now also uploads the same manifest as `latest.json` to the same bucket, and its
-`url` fields already point at `/releases/<platform>/<file>`, which is what the
-artifact route serves. The KV write stays until the cutover, because the old
-worker still reads it; delete that line once the new server is live.
+**Push freeze.** From step 2 until step 4 nobody pushes to `main` except the
+agent running this runbook. A push in that window starts a build whose deploy
+step would land the new server on a database that has not been migrated yet.
 
 ## 5. Enrol
 
