@@ -3,7 +3,7 @@
 //! 셸 텍스트(dumpsys, pm, cmd)는 쓰지 않는다.
 
 use jni::JNIEnv;
-use jni::objects::{JByteArray, JObject, JObjectArray, JString, JValue};
+use jni::objects::{JByteArray, JClass, JObject, JObjectArray, JString, JValue};
 use jni::sys::jbyteArray;
 use serde::{Deserialize, Serialize};
 
@@ -332,9 +332,36 @@ fn handle(env: &mut JNIEnv, request: Request) -> Result<Reply, String> {
 }
 
 /// 앱 프로세스에서 서비스로 요청을 보낸다. 바인딩이 없으면 Err.
-pub fn call<'l>(env: &mut JNIEnv<'l>, request: &Request) -> Result<Reply, String> {
+/// 앱 클래스는 이름으로 찾지 않는다. 네이티브 스레드를 붙여 FindClass를 하면
+/// 시스템 로더가 먼저 보여 앱 클래스를 못 찾고, 그 실패는 조용히 폴백으로
+/// 사라진다. 앱이 넘겨준 로더로 찾으면 어느 스레드에서든 같은 클래스가 나온다.
+pub fn app_class<'l>(
+    env: &mut JNIEnv<'l>,
+    loader: &JObject<'l>,
+    class_name: &str,
+) -> Result<JClass<'l>, String> {
+    let name = env.new_string(class_name).map_err(|e| e.to_string())?;
+    let class = env
+        .call_method(
+            loader,
+            "loadClass",
+            "(Ljava/lang/String;)Ljava/lang/Class;",
+            &[JValue::Object(&name)],
+        )
+        .and_then(|value| value.l())
+        .map_err(|e| format!("loadClass {class_name}: {e}"))?;
+    Ok(JClass::from(class))
+}
+
+pub fn call<'l>(
+    env: &mut JNIEnv<'l>,
+    loader: &JObject<'l>,
+    request: &Request,
+) -> Result<Reply, String> {
+    let bridge = app_class(env, loader, "dev.rycont.outerlock.ShellBridge")?;
+    let bootstrap = app_class(env, loader, "dev.rycont.outerlock.RuntimeBootstrap")?;
     let bound = env
-        .call_static_method("dev/rycont/outerlock/ShellBridge", "ensure", "()Z", &[])
+        .call_static_method(&bridge, "ensure", "()Z", &[])
         .and_then(|value| value.z())
         .map_err(|error| format!("bind: {error}"))?;
     if !bound {
@@ -348,7 +375,7 @@ pub fn call<'l>(env: &mut JNIEnv<'l>, request: &Request) -> Result<Reply, String
     // so it gets a descriptor of the verified library instead.
     let descriptor = env
         .call_static_method(
-            "dev/rycont/outerlock/RuntimeBootstrap",
+            &bootstrap,
             "activeRuntimeFd",
             "()I",
             &[],
@@ -357,14 +384,14 @@ pub fn call<'l>(env: &mut JNIEnv<'l>, request: &Request) -> Result<Reply, String
         .unwrap_or(-1);
     let reply = if descriptor >= 0 {
         env.call_static_method(
-            "dev/rycont/outerlock/ShellBridge",
+            &bridge,
             "callWithRuntime",
             "(I[B)[B",
             &[JValue::Int(descriptor), JValue::Object(&request)],
         )
     } else {
         env.call_static_method(
-            "dev/rycont/outerlock/ShellBridge",
+            &bridge,
             "call",
             "([B)[B",
             &[JValue::Object(&request)],
@@ -382,9 +409,10 @@ pub fn call<'l>(env: &mut JNIEnv<'l>, request: &Request) -> Result<Reply, String
 }
 
 /// 이 앱의 패키지 이름(셸 서비스에 넣지 않기 위해).
-pub fn own_package(env: &mut JNIEnv) -> Option<String> {
+pub fn own_package<'l>(env: &mut JNIEnv<'l>, loader: &JObject<'l>) -> Option<String> {
+    let bridge = app_class(env, loader, "dev.rycont.outerlock.ShellBridge").ok()?;
     let value = env
-        .call_static_method("dev/rycont/outerlock/ShellBridge", "packageName", "()Ljava/lang/String;", &[])
+        .call_static_method(&bridge, "packageName", "()Ljava/lang/String;", &[])
         .and_then(|value| value.l())
         .ok()?;
     if value.is_null() {

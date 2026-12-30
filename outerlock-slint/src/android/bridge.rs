@@ -12,8 +12,30 @@ use jni::{
 };
 use std::{
     collections::BTreeSet,
-    sync::{Arc, Mutex, mpsc::Sender},
+    sync::{Arc, Mutex, OnceLock, mpsc::Sender},
 };
+
+/// The app's own class loader, kept once so a native thread can reach app
+/// classes by name.
+static APP_LOADER: OnceLock<GlobalRef> = OnceLock::new();
+
+fn app_loader<'a, 'b>(
+    env: &mut JNIEnv<'a>,
+    services: &JObject<'b>,
+) -> Result<GlobalRef, jni::errors::Error> {
+    if let Some(loader) = APP_LOADER.get() {
+        return Ok(loader.clone());
+    }
+    let class = env
+        .call_method(services, "getClass", "()Ljava/lang/Class;", &[])?
+        .l()?;
+    let loader = env
+        .call_method(&class, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
+        .l()?;
+    let global = env.new_global_ref(&loader)?;
+    let _ = APP_LOADER.set(global.clone());
+    Ok(global)
+}
 use zeroize::Zeroizing;
 
 struct Phone {
@@ -142,13 +164,7 @@ impl Platform for Phone {
         crate::alog!("apply: {} packages wanted", packages.len());
         // The Shizuku service is the only way to apply. Without it nothing is
         // suspended, and the screen says so instead of pretending.
-        let applied = match self.apply_via_service(packages) {
-            Some(applied) => applied,
-            None => {
-                crate::alog!("apply: service unavailable");
-                return Err(crate::android::shizuku::SERVICE_UNAVAILABLE.to_string());
-            }
-        };
+        let applied = self.apply_via_service(packages);
         crate::alog!(
             "apply: service path -> {}",
             match &applied {
@@ -306,8 +322,8 @@ impl Phone {
     fn apply_via_service(
         &self,
         packages: &BTreeSet<String>,
-    ) -> Option<Result<Option<&'static str>, String>> {
-        use crate::android::shizuku::service::{self, Request};
+    ) -> Result<Option<&'static str>, String> {
+        use crate::android::shizuku::service::Request;
         let desired: Vec<String> = packages.iter().cloned().collect();
         let mut asked = desired.clone();
         if !asked.iter().any(|name| name == crate::lock_plan::PLAY_STORE) {
@@ -315,7 +331,9 @@ impl Phone {
         }
         let state = self.service_reply(&Request::State { packages: asked.clone() })?;
         if !state.ok {
-            return None;
+            return Err(state
+                .error
+                .unwrap_or_else(|| crate::android::shizuku::APPLY_FAILED.to_string()));
         }
         let own = self.service_own_package();
         // The server's list can name apps this device does not have. Skip them
@@ -346,14 +364,14 @@ impl Phone {
         if !suspend.is_empty() {
             let reply = self.service_reply(&Request::Suspend { packages: suspend.clone() })?;
             if !reply.ok {
-                return Some(Err(reply.error.unwrap_or_else(|| crate::android::shizuku::APPLY_FAILED.into())));
+                return Err(reply.error.unwrap_or_else(|| crate::android::shizuku::APPLY_FAILED.into()));
             }
             failed.extend(reply.refused);
         }
         if !unsuspend.is_empty() {
             let reply = self.service_reply(&Request::Unsuspend { packages: unsuspend.clone() })?;
             if !reply.ok {
-                return Some(Err(reply.error.unwrap_or_else(|| crate::android::shizuku::APPLY_FAILED.into())));
+                return Err(reply.error.unwrap_or_else(|| crate::android::shizuku::APPLY_FAILED.into()));
             }
             failed.extend(reply.refused);
         }
@@ -389,12 +407,12 @@ impl Phone {
                 let mut store_failed = false;
                 for command in commands {
                     match self.service_reply(&command) {
-                        Some(reply) if reply.ok => {}
+                        Ok(reply) if reply.ok => {}
                         _ => store_failed = true,
                     }
                 }
                 if store_failed {
-                    return Some(Ok(Some(crate::android::shizuku::STORE_FAILED)));
+                    return Ok(Some(crate::android::shizuku::STORE_FAILED));
                 }
             }
         }
@@ -412,25 +430,43 @@ impl Phone {
                 || suspend.iter().any(|name| !now_suspended.contains(name))
                 || unsuspend.iter().any(|name| now_suspended.contains(name));
             if wrong {
-                return Some(Err(crate::android::shizuku::APPLY_FAILED.to_string()));
+                return Err(crate::android::shizuku::APPLY_FAILED.to_string());
             }
         }
         if !failed.is_empty() {
-            return Some(Err(crate::android::shizuku::APPLY_FAILED.to_string()));
+            return Err(crate::android::shizuku::APPLY_FAILED.to_string());
         }
         let _ = super::shizuku::service::own_package;
-        Some(Ok(None))
+        Ok(None)
     }
 
-    fn service_reply(&self, request: &crate::android::shizuku::service::Request) -> Option<crate::android::shizuku::service::Reply> {
-        self.call(|env, _| {
-            crate::android::shizuku::service::call(env, request)
-                .map_err(|_| jni::errors::Error::JniCall(jni::errors::JniError::Unknown))
-        })
-        .ok()
+    /// The service call, with the reason it failed kept: without a fallback the
+    /// message is the only thing that says why nothing was applied.
+    fn service_reply(
+        &self,
+        request: &crate::android::shizuku::service::Request,
+    ) -> Result<crate::android::shizuku::service::Reply, String> {
+        let mut reason: Option<String> = None;
+        let reply = self.call(|env, services| {
+            let loader = app_loader(env, services)?;
+            crate::android::shizuku::service::call(env, loader.as_obj(), request).map_err(|error| {
+                reason = Some(error);
+                jni::errors::Error::JniCall(jni::errors::JniError::Unknown)
+            })
+        });
+        match reply {
+            Ok(reply) => Ok(reply),
+            Err(_) => Err(reason
+                .unwrap_or_else(|| crate::android::shizuku::APPLY_FAILED.to_string())),
+        }
     }
 
     fn service_own_package(&self) -> Option<String> {
-        self.call(|env, _| Ok(crate::android::shizuku::service::own_package(env))).ok().flatten()
+        self.call(|env, services| {
+            let loader = app_loader(env, services)?;
+            Ok(crate::android::shizuku::service::own_package(env, loader.as_obj()))
+        })
+        .ok()
+        .flatten()
     }
 }
