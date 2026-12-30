@@ -10,6 +10,8 @@ export interface ApiContext {
     ctx: ExecutionContext
     request: Request
     resHeaders?: Headers
+    /** Set only by the mail entry point, after it verified the sender. */
+    mail?: boolean
 }
 
 export const base = os.$context<ApiContext>()
@@ -41,6 +43,7 @@ export async function isOwner(request: Request, env: Env) {
 }
 
 export const owner = base.middleware(async ({ context, next }) => {
+    if (context.mail === true) return next({ context })
     const { env, request } = context
     if (new URL(request.url).origin !== env.PASSKEY_ORIGIN)
         refuse('NOT_FOUND', 'not_found')

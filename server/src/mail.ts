@@ -54,17 +54,27 @@ export async function receiveMail(
         ctx,
         request: new Request('https://outerlock.internal/mail'),
     }
-    let answer: unknown
-    if (command.command === 'status') answer = await call(router.locked, undefined, { context })
-    else if (command.command === 'unlock')
-        answer = await call(
-            router.unlockSet,
-            { until: Number(command.until) },
-            { context },
-        )
-    else if (command.command === 'lock')
-        answer = await call(router.unlockSet, { until: 0 }, { context })
-    else answer = { error: 'unknown command' }
+    const { command: name, ...input } = command as {
+        command?: string
+        [key: string]: unknown
+    }
+    const procedure = name ? router[name] : undefined
+    if (!procedure) {
+        await message.reply({
+            from: message.to,
+            subject: 'outerlock: unknown command',
+            text: JSON.stringify({
+                error: 'unknown command',
+                procedures: Object.keys(router).sort(),
+            }),
+        })
+        return
+    }
+    const answer = await call(
+        procedure,
+        Object.keys(input).length ? input : undefined,
+        { context: { ...context, mail: true } },
+    )
     await message.reply({
         from: message.to,
         subject: 'outerlock: ' + String(command.command ?? 'invalid'),
