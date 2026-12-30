@@ -39,7 +39,8 @@ export async function receiveMail(
     const raw = new Uint8Array(await new Response(message.raw).arrayBuffer())
     const results = authResults(raw)
     if (!results) return
-    if (results.split(';')[0].trim().toLowerCase() !== 'mx.cloudflare.net') return
+    if (results.split(';')[0].trim().toLowerCase() !== 'mx.cloudflare.net')
+        return
     if (!/dmarc=pass/i.test(results)) return
     const from = (message.headers.get('from') ?? '').toLowerCase()
     if (!from.includes(allowed.toLowerCase())) return
@@ -47,7 +48,11 @@ export async function receiveMail(
     const now = Date.now()
     if (!Number.isFinite(sent) || Math.abs(now - sent) > 5 * 60_000) return
 
-    const body = new TextDecoder().decode(raw).split('\r\n\r\n').slice(1).join('\r\n\r\n')
+    const body = new TextDecoder()
+        .decode(raw)
+        .split('\r\n\r\n')
+        .slice(1)
+        .join('\r\n\r\n')
     const command = JSON.parse(body.trim() || '{}') as Record<string, unknown>
     const context = {
         env,

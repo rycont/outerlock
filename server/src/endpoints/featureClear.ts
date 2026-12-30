@@ -1,4 +1,4 @@
-import * as v from 'valibot'
+import * as valibot from 'valibot'
 import { base, owner, refuse } from '../auth.ts'
 import { db } from '../db.ts'
 import { featureState } from '../schema.ts'
@@ -12,8 +12,10 @@ export const featureClear = base
         operationId: 'featureClear',
     })
     .use(owner)
-    .input(v.object({ name: v.string() }))
-    .output(v.object({ name: v.string(), enabled: v.boolean() }))
+    .input(valibot.object({ name: valibot.string() }))
+    .output(
+        valibot.object({ name: valibot.string(), enabled: valibot.boolean() }),
+    )
     .handler(async ({ input, context }) => {
         if (!FEATURES.includes(input.name as (typeof FEATURES)[number]))
             refuse('NOT_FOUND', 'unknown_feature')

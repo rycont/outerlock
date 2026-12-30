@@ -1,4 +1,4 @@
-import * as v from 'valibot'
+import * as valibot from 'valibot'
 import { eq } from 'drizzle-orm'
 import { base, owner } from '../auth.ts'
 import { db } from '../db.ts'
@@ -12,15 +12,19 @@ const view = (row: { enabled: number; updatedAt: number } | undefined) => ({
 
 /** GET /feature-state: the switches there are. */
 export const featureState = base
-    .route({ method: 'GET', path: '/feature-state', operationId: 'featureState' })
+    .route({
+        method: 'GET',
+        path: '/feature-state',
+        operationId: 'featureState',
+    })
     .use(owner)
     .output(
-        v.object({
-            features: v.array(
-                v.object({
-                    name: v.string(),
-                    enabled: v.boolean(),
-                    updatedAt: v.nullable(v.number()),
+        valibot.object({
+            features: valibot.array(
+                valibot.object({
+                    name: valibot.string(),
+                    enabled: valibot.boolean(),
+                    updatedAt: valibot.nullable(valibot.number()),
                 }),
             ),
         }),

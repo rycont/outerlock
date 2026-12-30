@@ -43,7 +43,10 @@ export async function releases(request: Request, env: Env, url: URL) {
             const item = raw?.[platform]
             if (item == null) continue
             if (!valid(item, platform))
-                return Response.json({ error: 'invalid manifest' }, { status: 503 })
+                return Response.json(
+                    { error: 'invalid manifest' },
+                    { status: 503 },
+                )
             safe[platform] = pick(item)
         }
         if (
@@ -58,7 +61,10 @@ export async function releases(request: Request, env: Env, url: URL) {
         const stored = await env.LOCK.get('releases')
         const zen = stored ? JSON.parse(stored)?.zen : null
         if (!zen || !valid(zen, 'zen'))
-            return Response.json({ addons: {} }, { headers: { 'cache-control': 'no-store' } })
+            return Response.json(
+                { addons: {} },
+                { headers: { 'cache-control': 'no-store' } },
+            )
         return Response.json(
             {
                 addons: {
@@ -79,7 +85,9 @@ export async function releases(request: Request, env: Env, url: URL) {
             { headers: { 'cache-control': 'no-store' } },
         )
     }
-    const match = url.pathname.match(/^\/releases\/([a-z0-9-]+)\/([A-Za-z0-9._-]+)$/)
+    const match = url.pathname.match(
+        /^\/releases\/([a-z0-9-]+)\/([A-Za-z0-9._-]+)$/,
+    )
     if (!match) return null
     if (!env.RELEASES)
         return new Response('releases storage not bound', { status: 503 })

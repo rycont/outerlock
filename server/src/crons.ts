@@ -30,15 +30,17 @@ export async function noon(env: Env, ctx: ExecutionContext) {
     const noonAt = Math.floor(now / 86_400_000) * 86_400_000 + 3 * 3_600_000
     const open = await current(db(env), now)
     if (open) await close(db(env), open, now)
-    await db(env).insert(sessions).values({
-        id: `noon:${noonAt}`,
-        startsAt: now,
-        endsAt: noonAt + 20 * 60_000,
-        closedAt: null,
-        rateNum: 0,
-        rateDen: 1,
-        wildcard: 1,
-    })
+    await db(env)
+        .insert(sessions)
+        .values({
+            id: `noon:${noonAt}`,
+            startsAt: now,
+            endsAt: noonAt + 20 * 60_000,
+            closedAt: null,
+            rateNum: 0,
+            rateDen: 1,
+            wildcard: 1,
+        })
     ctx.waitUntil(notify(env, ctx))
     ctx.waitUntil(sync(env))
 }

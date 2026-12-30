@@ -56,7 +56,9 @@ async function accessToken(service: {
         }),
     })
     if (!response.ok)
-        throw new Error(`fcm token ${response.status}: ${await response.text()}`)
+        throw new Error(
+            `fcm token ${response.status}: ${await response.text()}`,
+        )
     return (await response.json<{ access_token: string }>()).access_token
 }
 

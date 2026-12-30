@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import * as v from 'valibot'
+import * as valibot from 'valibot'
 import { eq } from 'drizzle-orm'
 import { base, owner, refuse } from '../auth.ts'
 import { db } from '../db.ts'
@@ -10,12 +10,16 @@ export const device = base
     .route({ method: 'POST', path: '/device', operationId: 'device' })
     .use(owner)
     .input(
-        v.strictObject({
-            platform: v.picklist(['android', 'linux']),
-            fcmToken: v.pipe(v.string(), v.minLength(16), v.maxLength(4096)),
+        valibot.strictObject({
+            platform: valibot.picklist(['android', 'linux']),
+            fcmToken: valibot.pipe(
+                valibot.string(),
+                valibot.minLength(16),
+                valibot.maxLength(4096),
+            ),
         }),
     )
-    .output(v.object({ id: v.string() }))
+    .output(valibot.object({ id: valibot.string() }))
     .handler(async ({ input, context }) => {
         const store = db(context.env)
         const now = Date.now()

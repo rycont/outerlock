@@ -51,7 +51,10 @@ export default {
                     ? mintEnrolment(env)
                     : Response.json(
                           { error: 'not_authorized' },
-                          { status: 403, headers: { 'cache-control': 'no-store' } },
+                          {
+                              status: 403,
+                              headers: { 'cache-control': 'no-store' },
+                          },
                       )
             if (url.pathname === '/auth/passkeys/login/options')
                 return authenticationOptions(env)
@@ -67,10 +70,18 @@ export default {
         if (artifact) return artifact
         return new Response('not found', { status: 404 })
     },
-    async email(message: ForwardableEmailMessage, env: Env, ctx: ExecutionContext) {
+    async email(
+        message: ForwardableEmailMessage,
+        env: Env,
+        ctx: ExecutionContext,
+    ) {
         return receiveMail(message, env, ctx)
     },
-    async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    async scheduled(
+        event: ScheduledController,
+        env: Env,
+        ctx: ExecutionContext,
+    ) {
         if (event.cron === '* * * * *') return minute(env, ctx)
         if (event.cron === '0 3 * * *') return noon(env, ctx)
         if (event.cron === '0 15 * * *') return decay(env)

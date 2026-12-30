@@ -13,8 +13,12 @@ async function list(env: Env) {
         headers: { 'X-Api-Key': env.NEXTDNS_API_KEY ?? '' },
     })
     if (!response.ok)
-        throw new Error(`nextdns list ${response.status}: ${await response.text()}`)
-    const body = (await response.json()) as { data?: { id: string; active: boolean }[] }
+        throw new Error(
+            `nextdns list ${response.status}: ${await response.text()}`,
+        )
+    const body = (await response.json()) as {
+        data?: { id: string; active: boolean }[]
+    }
     return body.data ?? []
 }
 
@@ -28,7 +32,9 @@ async function set(env: Env, domain: string, active: boolean) {
         body: JSON.stringify({ active }),
     })
     if (!response.ok)
-        throw new Error(`nextdns ${domain} ${response.status}: ${await response.text()}`)
+        throw new Error(
+            `nextdns ${domain} ${response.status}: ${await response.text()}`,
+        )
 }
 
 /** Reconcile the denylist with the current lock state. Idempotent. */

@@ -1,4 +1,4 @@
-import * as v from 'valibot'
+import * as valibot from 'valibot'
 import { base } from '../auth.ts'
 import { db } from '../db.ts'
 import { catalog, current } from '../state.ts'
@@ -10,11 +10,11 @@ import { catalog, current } from '../state.ts'
 export const locked = base
     .route({ method: 'GET', path: '/locked', operationId: 'locked' })
     .output(
-        v.array(
-            v.object({
-                name: v.string(),
-                kind: v.string(),
-                groups: v.array(v.string()),
+        valibot.array(
+            valibot.object({
+                name: valibot.string(),
+                kind: valibot.string(),
+                groups: valibot.array(valibot.string()),
             }),
         ),
     )

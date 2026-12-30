@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import * as v from 'valibot'
+import * as valibot from 'valibot'
 import { base, owner, refuse } from '../auth.ts'
 import { db } from '../db.ts'
 import { close, current } from '../state.ts'
@@ -16,15 +16,26 @@ export const unlockSet = base
     .route({ method: 'POST', path: '/unlock', operationId: 'unlockSet' })
     .use(owner)
     .input(
-        v.strictObject({
-            until: v.number(),
-            rate: v.optional(v.object({ num: v.number(), den: v.number() }), {
-                num: 1,
-                den: 1,
-            }),
+        valibot.strictObject({
+            until: valibot.number(),
+            rate: valibot.optional(
+                valibot.object({
+                    num: valibot.number(),
+                    den: valibot.number(),
+                }),
+                {
+                    num: 1,
+                    den: 1,
+                },
+            ),
         }),
     )
-    .output(v.object({ locked: v.boolean(), relockAt: v.nullable(v.number()) }))
+    .output(
+        valibot.object({
+            locked: valibot.boolean(),
+            relockAt: valibot.nullable(valibot.number()),
+        }),
+    )
     .handler(async ({ input, context }) => {
         const store = db(context.env)
         const now = Date.now()

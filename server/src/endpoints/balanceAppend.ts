@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import * as v from 'valibot'
+import * as valibot from 'valibot'
 import { base, owner } from '../auth.ts'
 import { db } from '../db.ts'
 import { ledger } from '../schema.ts'
@@ -9,12 +9,16 @@ export const balanceAppend = base
     .route({ method: 'POST', path: '/balance', operationId: 'balanceAppend' })
     .use(owner)
     .input(
-        v.strictObject({
-            deltaSeconds: v.pipe(v.number(), v.integer()),
-            reason: v.pipe(v.string(), v.minLength(1), v.maxLength(500)),
+        valibot.strictObject({
+            deltaSeconds: valibot.pipe(valibot.number(), valibot.integer()),
+            reason: valibot.pipe(
+                valibot.string(),
+                valibot.minLength(1),
+                valibot.maxLength(500),
+            ),
         }),
     )
-    .output(v.object({ balanceSeconds: v.number() }))
+    .output(valibot.object({ balanceSeconds: valibot.number() }))
     .handler(async ({ input, context }) => {
         const store = db(context.env)
         await store.insert(ledger).values({

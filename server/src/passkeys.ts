@@ -25,7 +25,11 @@ const bytes = (value: Uint8Array) =>
         .replace(/\//g, '_')
         .replace(/=+$/, '')
 
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+const json = (
+    body: unknown,
+    status = 200,
+    headers: Record<string, string> = {},
+) =>
     Response.json(body, {
         status,
         headers: { 'cache-control': 'no-store', ...headers },
@@ -105,9 +109,18 @@ export async function registrationVerify(request: Request, env: Env) {
         : undefined
     if (!enrolment || enrolment.expiresAt <= Date.now())
         return fail('invalid registration token', 403)
-    const pending = await forget(env, response.response?.clientDataJSON
-        ? JSON.parse(atob(response.response.clientDataJSON.replace(/-/g, '+').replace(/_/g, '/'))).challenge
-        : '')
+    const pending = await forget(
+        env,
+        response.response?.clientDataJSON
+            ? JSON.parse(
+                  atob(
+                      response.response.clientDataJSON
+                          .replace(/-/g, '+')
+                          .replace(/_/g, '/'),
+                  ),
+              ).challenge
+            : '',
+    )
     if (!pending || pending.kind !== 'registration')
         return fail('unknown challenge')
     const verification = await verifyRegistrationResponse({
@@ -119,12 +132,14 @@ export async function registrationVerify(request: Request, env: Env) {
     if (!verification.verified || !verification.registrationInfo)
         return fail('registration not verified')
     const { credential } = verification.registrationInfo
-    await db(env).insert(passkeyCredentials).values({
-        id: credential.id,
-        publicKey: bytes(credential.publicKey),
-        counter: credential.counter,
-        createdAt: Date.now(),
-    })
+    await db(env)
+        .insert(passkeyCredentials)
+        .values({
+            id: credential.id,
+            publicKey: bytes(credential.publicKey),
+            counter: credential.counter,
+            createdAt: Date.now(),
+        })
     await db(env)
         .delete(passkeyEnrolments)
         .where(eq(passkeyEnrolments.token, token as string))
@@ -171,7 +186,12 @@ export async function authenticationVerify(request: Request, env: Env) {
         expectedRPID: RP_ID(env),
         credential: {
             id: credential.id,
-            publicKey: Uint8Array.from(atob(credential.publicKey.replace(/-/g, '+').replace(/_/g, '/')), (character) => character.charCodeAt(0)),
+            publicKey: Uint8Array.from(
+                atob(
+                    credential.publicKey.replace(/-/g, '+').replace(/_/g, '/'),
+                ),
+                (character) => character.charCodeAt(0),
+            ),
             counter: credential.counter,
         },
     })
@@ -184,13 +204,9 @@ export async function authenticationVerify(request: Request, env: Env) {
     await db(env)
         .insert(passkeySessions)
         .values({ token, expiresAt: Date.now() + SESSION_TTL })
-    return json(
-        { verified: true },
-        200,
-        {
-            'set-cookie': `__Host-outerlock-session=${token}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL / 1000)}`,
-        },
-    )
+    return json({ verified: true }, 200, {
+        'set-cookie': `__Host-outerlock-session=${token}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL / 1000)}`,
+    })
 }
 
 /** The page the phone opens to sign in. */

@@ -1,4 +1,4 @@
-import * as v from 'valibot'
+import * as valibot from 'valibot'
 import { base, owner } from '../auth.ts'
 import { db } from '../db.ts'
 import { balance } from '../state.ts'
@@ -8,7 +8,7 @@ import { ledger } from '../schema.ts'
 export const balanceView = base
     .route({ method: 'GET', path: '/balance', operationId: 'balance' })
     .use(owner)
-    .output(v.object({ balanceSeconds: v.number() }))
+    .output(valibot.object({ balanceSeconds: valibot.number() }))
     .handler(async ({ context }) => ({
         balanceSeconds: await balance(db(context.env)),
     }))

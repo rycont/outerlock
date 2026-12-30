@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import * as v from 'valibot'
+import * as valibot from 'valibot'
 import { base, owner, refuse } from '../auth.ts'
 import { db } from '../db.ts'
 import { balance, close, current } from '../state.ts'
@@ -11,13 +11,16 @@ export const unlock = base
     .route({ method: 'GET', path: '/unlock', operationId: 'unlockView' })
     .use(owner)
     .output(
-        v.object({
-            locked: v.boolean(),
-            relockAt: v.nullable(v.number()),
-            remainingMs: v.nullable(v.number()),
-            rate: v.object({ num: v.number(), den: v.number() }),
-            targets: v.array(v.string()),
-            asOf: v.number(),
+        valibot.object({
+            locked: valibot.boolean(),
+            relockAt: valibot.nullable(valibot.number()),
+            remainingMs: valibot.nullable(valibot.number()),
+            rate: valibot.object({
+                num: valibot.number(),
+                den: valibot.number(),
+            }),
+            targets: valibot.array(valibot.string()),
+            asOf: valibot.number(),
         }),
     )
     .handler(async ({ context }) => {
