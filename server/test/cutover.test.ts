@@ -36,6 +36,7 @@ INSERT INTO entities VALUES ('dns:x.com','dns','x.com','[]',1,1,'{}');
 INSERT INTO entities VALUES ('dns:github.com','dns','github.com','[]',1,1,'{"pluck":true,"lines":["block github.com"]}');
 INSERT INTO entities VALUES ('dns:instagram.com','dns','instagram.com','[]',1,1,'{"urlRegex":["^https://instagram\\\\.com/.*$"]}');
 INSERT INTO entities VALUES ('dns:google.com','dns','google.com','[]',1,1,'{"pluck":true,"path":"/search"}');
+INSERT INTO entities VALUES ('dns:arxiv.org','dns','arxiv.org','[]',1,1,'{"pluck":true}');
 INSERT INTO sessions VALUES ('live','normal',10,1000,2000,NULL,1,1,1,'{}');
 INSERT INTO sessions VALUES ('timer','pomodoro',11,1000,2000,NULL,1,1,0,'{}');
 INSERT INTO session_targets VALUES ('live','dns:x.com');
@@ -56,9 +57,12 @@ describe('the cutover', () => {
         const rows = await all('SELECT name, kind FROM entities ORDER BY name')
         expect(rows).toEqual([
             { name: '^https://instagram\\.com/.*$', kind: 'network' },
+            { name: 'arxiv.org', kind: 'dns' },
+            { name: 'block arxiv.org', kind: 'network' },
             { name: 'block github.com', kind: 'network' },
             { name: 'block google.com/search', kind: 'network' },
             { name: 'com.android.vending', kind: 'android' },
+            { name: 'github.com', kind: 'dns' },
             { name: 'instagram.com', kind: 'dns' },
             { name: 'vp', kind: 'cli' },
             { name: 'x.com', kind: 'dns' },
@@ -86,7 +90,7 @@ describe('the cutover', () => {
 
     it('leaves the old tables in place', async () => {
         expect(await all('SELECT count(*) AS n FROM legacy_entities')).toEqual([
-            { n: 6 },
+            { n: 7 },
         ])
     })
 })

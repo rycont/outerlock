@@ -8,9 +8,14 @@ SELECT
     CASE kind WHEN 'pkg' THEN 'android' WHEN 'tool' THEN 'cli' ELSE 'dns' END,
     groups_json
 FROM legacy_entities
+-- A domain that is also pluck'd stays a dns entity too: it is blocked at the
+-- DNS layer and at the Pluck layer, and the rewrite must not drop either.
 WHERE kind IN ('pkg', 'tool', 'dns')
-  AND json_extract(source_json, '$.pluck') IS NOT 1
   AND json_extract(source_json, '$.path') IS NULL
+  AND (
+      json_extract(source_json, '$.pluck') IS NOT 1
+      OR kind = 'dns'
+  )
 ON CONFLICT (name) DO NOTHING;
 
 -- Pluck lines: one network entity per line the old reader emitted.
