@@ -11,6 +11,8 @@ import rikka.shizuku.Shizuku;
 public final class ShellBridge {
     private static final Object LOCK = new Object();
     private static final long BIND_WAIT_MS = 5000L;
+    /** How long a frozen Shizuku app gets to answer a binder touch. */
+    private static final long WAKE_WAIT_MS = 6000L;
     /** A bind from a cold process is slower: Shizuku has to start the service first. */
     private static final long COLD_BIND_WAIT_MS = 12000L;
     private static IOuterlockShell service;
@@ -41,13 +43,36 @@ public final class ShellBridge {
             .daemon(false);
     }
 
-    /** True when the service is bound and usable. Binds on first use. */
+    /** Why the last ensure() failed, for the screen: frozen, permission, bind. */
+    private static volatile String failure = "";
+
+    public static String failureReason() {
+        return failure;
+    }
+
+    /**
+     * True when the service is bound and usable. Binds on first use.
+     *
+     * A vendor power manager can freeze the Shizuku app in the background; the
+     * server stays alive but its binder stops answering. Talking to it again is
+     * what wakes it, so this retries for a few seconds before giving up and says
+     * which of the three things went wrong.
+     */
     public static boolean ensure() {
-        if (!Shizuku.pingBinder()) {
-            android.util.Log.i("OuterlockShell", "ensure: Shizuku is not running");
-            return false;
+        long wakeUntil = System.currentTimeMillis() + WAKE_WAIT_MS;
+        for (int attempt = 1; !Shizuku.pingBinder(); attempt++) {
+            failure = "shizuku-frozen";
+            android.util.Log.i("OuterlockShell", "ensure: Shizuku is not running (attempt " + attempt + ")");
+            if (System.currentTimeMillis() >= wakeUntil) return false;
+            try {
+                Thread.sleep(Math.min(1500L, 250L * attempt));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
         }
         if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            failure = "permission";
             // 첫 사용에서 한 번만 묻는다. 거절하면 아무것도 정지되지 않는다.
             synchronized (LOCK) {
                 if (!permissionAsked) {
@@ -97,6 +122,7 @@ public final class ShellBridge {
                 }
             }
             boolean bound = service != null;
+            failure = bound ? "" : "bind-timeout";
             // Nothing came back: let the next call try again instead of refusing
             // for the rest of the process.
             if (!bound) requested = false;

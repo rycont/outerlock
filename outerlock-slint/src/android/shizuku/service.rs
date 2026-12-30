@@ -365,7 +365,25 @@ pub fn call<'l>(
         .and_then(|value| value.z())
         .map_err(|error| format!("bind: {error}"))?;
     if !bound {
-        return Err("shell service is not bound".to_string());
+        // The screen gets the reason, not a generic failure: a frozen Shizuku app
+        // and a missing grant need different things from him.
+        let reason = match env
+            .call_static_method(&bridge, "failureReason", "()Ljava/lang/String;", &[])
+            .and_then(|value| value.l())
+        {
+            Ok(object) if !object.is_null() => {
+                let text = JString::from(object);
+                env.get_string(&text).map(String::from).unwrap_or_default()
+            }
+            _ => String::new(),
+        };
+        return Err(match reason.as_str() {
+            "shizuku-frozen" => "Shizuku 앱이 절전으로 멈춰 있어요. Shizuku를 열어 주세요",
+            "permission" => "Shizuku 권한이 필요해요",
+            "bind-timeout" => "Shizuku 서비스가 응답하지 않아요",
+            _ => "셸 서비스가 연결되지 않았어요",
+        }
+        .to_string());
     }
     let body = serde_json::to_vec(request).map_err(|error| error.to_string())?;
     let request = env
