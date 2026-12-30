@@ -6,7 +6,7 @@ describe('the FCM request', () => {
     it('asks the runtime not to follow redirects', () => {
         // redirect: 'error' is rejected by the Workers runtime before any request
         // is made, so this is the only place the mistake can be caught.
-        const source = readFileSync(new URL('../src/fcm.ts', import.meta.url), 'utf8')
+        const source = readFileSync(`${import.meta.dirname}/../src/fcm.ts`, 'utf8')
         expect(source).toContain("redirect: 'manual'")
         expect(source).not.toContain("redirect: 'error'")
     })

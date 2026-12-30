@@ -7,7 +7,7 @@
     "deploy": "bash scripts/deploy.sh",
     "build": "cf deploy --dry-run",
     "test": "vitest run",
-    "check": "oxlint -c ../.oxlintrc.json src && oxfmt -c ../.oxfmtrc.json --check 'src/**/*.ts' && node scripts/check-migrations.mjs",
+    "check": "oxlint -c ../.oxlintrc.json src && oxfmt -c ../.oxfmtrc.json --check 'src/**/*.ts' && tsc --noEmit && node scripts/check-migrations.mjs",
     "migrations": "drizzle-kit generate",
     "format": "oxfmt -c ../.oxfmtrc.json --write 'src/**/*.ts'"
   },
@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.0",
+    "@cloudflare/workers-types": "^5.20261208.1",
     "cf": "1.1.0",
     "drizzle-kit": "^0.31.11",
     "miniflare": "5.20261208.1",

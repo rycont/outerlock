@@ -95,7 +95,7 @@ CREATE TABLE feature_state (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, upd
 `
 
 const migration = (path: string) =>
-    readFileSync(new URL('../migrations/' + path, import.meta.url), 'utf8')
+    readFileSync(`${import.meta.dirname}/../migrations/${path}`, 'utf8')
 
 describe('the sweep after a cutover', () => {
     it('does not charge a session the old ledger already settled', async () => {

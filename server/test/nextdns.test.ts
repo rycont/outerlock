@@ -172,7 +172,7 @@ describe('the NextDNS sync', () => {
 
     it('does nothing without an API key', async () => {
         stub()
-        await sync({ DB: env.DB })
+        await sync({ ...env, NEXTDNS_API_KEY: undefined } as any)
         expect(calls).toEqual([])
     })
 })

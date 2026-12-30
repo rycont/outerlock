@@ -1,5 +1,5 @@
 // The three schedules: expiry relock every minute, noon release, daily decay.
-import { and, eq, gt, isNull } from 'drizzle-orm'
+import { and, eq, isNull, lt } from 'drizzle-orm'
 import { db, type Env } from './db.ts'
 import { ledger, sessions } from './schema.ts'
 import { charge, close, current } from './state.ts'
@@ -12,7 +12,7 @@ export async function minute(env: Env, ctx: ExecutionContext) {
     const expired = await store
         .select()
         .from(sessions)
-        .where(and(isNull(sessions.closedAt), gt(now, sessions.endsAt)))
+        .where(and(isNull(sessions.closedAt), lt(sessions.endsAt, now)))
         .all()
     for (const row of expired) {
         // Settle the row that ran out, never whatever was open a moment after

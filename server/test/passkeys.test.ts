@@ -33,7 +33,7 @@ describe('enrolment', () => {
     it('mints a single-use token that dies after ten minutes', async () => {
         const { env: bound, database } = env()
         const response = await mintEnrolment(bound)
-        const { registrationToken } = await response.json()
+        const { registrationToken } = (await response.json()) as any
         expect(registrationToken).toMatch(/^[A-Za-z0-9_-]{43}$/)
         const row = database
             .prepare('SELECT expires_at FROM passkey_enrolments WHERE token = ?')

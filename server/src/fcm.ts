@@ -59,7 +59,8 @@ async function accessToken(service: {
         throw new Error(
             `fcm token ${response.status}: ${await response.text()}`,
         )
-    return (await response.json<{ access_token: string }>()).access_token
+    const body = (await response.json()) as { access_token: string }
+    return body.access_token
 }
 
 /** A 3xx means the endpoint refused to answer; it is never followed. */

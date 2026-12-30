@@ -47,7 +47,7 @@ const call = (path: string, bound: any = env()) =>
 describe('releases', () => {
     it('answers the manifest with only the fields a client needs', async () => {
         const response = await call('/releases/manifest')
-        const body = await response!.json()
+        const body = (await response!.json()) as any
         expect(body.android).toEqual({
             versionCode: 61,
             versionName: 'v61',
@@ -82,7 +82,7 @@ describe('releases', () => {
 
     it('derives the zen update manifest from the stored one', async () => {
         const response = await call('/releases/zen/updates.json')
-        const body = await response!.json()
+        const body = (await response!.json()) as any
         const update = body.addons['outerlock@rycont.dev'].updates[0]
         expect(update.version).toBe('1.3.1')
         expect(update.update_link).toContain('sha256=' + 'b'.repeat(64))
