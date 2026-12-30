@@ -24,7 +24,7 @@ export async function minute(env: Env, ctx: ExecutionContext) {
     }
 }
 
-/** 12:00 KST: everything opens until 12:20 KST, when the minute cron closes it. */
+/** 12:00 KST: everything opens for twenty minutes, then the minute cron closes it. */
 export async function noon(env: Env, ctx: ExecutionContext) {
     const now = Date.now()
     const noonAt = Math.floor(now / 86_400_000) * 86_400_000 + 3 * 3_600_000
@@ -35,7 +35,9 @@ export async function noon(env: Env, ctx: ExecutionContext) {
         .values({
             id: `noon:${noonAt}`,
             startsAt: now,
-            endsAt: noonAt + 20 * 60_000,
+            // Twenty minutes from the run, not from the day boundary: a retry
+            // or a manual invoke after 12:20 would otherwise open nothing.
+            endsAt: now + 20 * 60_000,
             closedAt: null,
             rateNum: 0,
             rateDen: 1,
