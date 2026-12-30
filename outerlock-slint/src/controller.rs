@@ -478,10 +478,19 @@ impl Controller {
         if !self.platform.is_phone() && self.token.is_none() {
             return;
         }
-        if self.platform.is_phone()
-            && let Ok(names) = self.api.catalog()
-        {
-            self.catalog_packages = names.into_iter().collect();
+        if self.platform.is_phone() {
+            // The device keeps its own secret for this read, so it works with no
+            // session at all. Registering is what hands it over the first time.
+            if self.platform.device_secret().is_none()
+                && let Some(push) = self.platform.push_token()
+                && let Some(token) = self.token.as_ref()
+                && let Ok((_, secret)) = self.api.register_device(token, &push)
+            {
+                let _ = self.platform.save_device_secret(&secret);
+            }
+            if let Ok(names) = self.api.catalog(self.platform.device_secret().as_deref()) {
+                self.catalog_packages = names.into_iter().collect();
+            }
         }
         let state = match self.api.lock_state() {
             Ok(state) => state,

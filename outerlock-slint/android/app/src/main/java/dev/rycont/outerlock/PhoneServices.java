@@ -102,6 +102,33 @@ public final class PhoneServices {
         }
     }
 
+    /** The device's own secret for reading what it must enforce. */
+    public String loadDeviceSecret() {
+        synchronized (LOCK) {
+            String stored=settings.getString("device_secret",null);
+            if (stored==null) return "";
+            try {
+                String[] values=stored.split("[.]",-1);
+                if (values.length!=2) return "";
+                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(values[0],Base64.NO_WRAP)));
+                return new String(cipher.doFinal(Base64.decode(values[1],Base64.NO_WRAP)),StandardCharsets.UTF_8);
+            } catch (Exception ignored) { return ""; }
+        }
+    }
+    public boolean saveDeviceSecret(String secret) {
+        synchronized (LOCK) {
+            if (secret==null || secret.isEmpty() || secret.length()>128) return false;
+            try {
+                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE,key());
+                String stored=Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP)+"."+
+                    Base64.encodeToString(cipher.doFinal(secret.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
+                return settings.edit().putString("device_secret",stored).commit();
+            } catch (Exception ignored) { return false; }
+        }
+    }
+
     boolean storePushToken(String token) {
         synchronized(LOCK){
             if(token==null||token.isEmpty()||token.length()>4096)return false;

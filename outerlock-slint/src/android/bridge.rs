@@ -88,6 +88,15 @@ impl Phone {
     }
 }
 impl Platform for Phone {
+    fn device_secret(&self) -> Option<String> {
+        self.text("loadDeviceSecret").ok().filter(|value| !value.is_empty())
+    }
+    fn save_device_secret(&self, secret: &str) -> Result<(), Error> {
+        self.put("saveDeviceSecret", secret)
+    }
+    fn push_token(&self) -> Option<String> {
+        self.text("pushToken").ok().filter(|value| !value.is_empty())
+    }
     fn is_phone(&self) -> bool {
         true
     }

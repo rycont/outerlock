@@ -243,13 +243,32 @@ impl Api {
     }
     /// Every entry the server manages. A device reads this with its own secret,
     /// so the apply knows what it may have to release even with no session.
-    pub fn catalog(&self) -> Result<Vec<String>, Error> {
+    pub fn catalog(&self, device_secret: Option<&str>) -> Result<Vec<String>, Error> {
         #[derive(Deserialize)]
         struct Entry {
             name: String,
             kind: String,
         }
-        let (status, raw) = self.http("/catalog", None, None)?;
+        if device_secret.is_some_and(|secret| !opaque_id(secret)) {
+            return Err(Error::Credentials);
+        }
+        let url = format!("{}/catalog", self.1);
+        let mut builder = self
+            .0
+            .get(&url)
+            .header("accept", "application/json")
+            .header("cache-control", "no-cache");
+        if let Some(secret) = device_secret {
+            builder = builder.header("x-outerlock-device", secret);
+        }
+        let mut response = builder.call().map_err(|_| Error::Network)?;
+        let status = response.status().as_u16();
+        let raw = response
+            .body_mut()
+            .with_config()
+            .limit(262_144)
+            .read_to_string()
+            .map_err(|_| Error::Malformed)?;
         if status != 200 {
             return Err(Error::Http(status));
         }
@@ -265,7 +284,11 @@ impl Api {
     ///
     /// 아직 호출자가 없다: FCM 토큰을 받아 오는 경로가 다음 커밋에서 붙는다.
     #[allow(dead_code)]
-    pub fn register_device(&self, token: &AccessToken, fcm_token: &str) -> Result<String, Error> {
+    pub fn register_device(
+        &self,
+        token: &AccessToken,
+        fcm_token: &str,
+    ) -> Result<(String, String), Error> {
         self.register_device_at(&format!("{}/device", self.1), token, fcm_token)
     }
     fn register_device_at(
@@ -273,10 +296,12 @@ impl Api {
         url: &str,
         token: &AccessToken,
         fcm_token: &str,
-    ) -> Result<String, Error> {
+    ) -> Result<(String, String), Error> {
         #[derive(Deserialize)]
         struct Reply {
             id: String,
+            #[serde(default)]
+            secret: String,
         }
         if !(16..=4096).contains(&fcm_token.len()) {
             return Err(Error::Malformed);
@@ -306,7 +331,7 @@ impl Api {
             return Err(Error::Http(status));
         }
         serde_json::from_str::<Reply>(&raw)
-            .map(|reply| reply.id)
+            .map(|reply| (reply.id, reply.secret))
             .map_err(|_| Error::Malformed)
     }
     /// 기능 상태는 이름 하나로 읽는다. 지금은 social-mode 하나다.
@@ -621,12 +646,13 @@ mod lock_tests {
 
     #[test]
     fn registering_a_device_posts_the_platform_and_the_token() {
-        let (url, requests) = once("200 OK", r#"{"id":"dev_1"}"#);
+        let (url, requests) = once("200 OK", r#"{"id":"dev_1","secret":"s3cret"}"#);
         let api = Api::with_timeout(Duration::from_secs(2));
-        let id = api
+        let (id, secret) = api
             .register_device_at(&format!("{url}/device"), &token(), "fcm-token-0123456789")
             .unwrap();
         assert_eq!(id, "dev_1");
+        assert_eq!(secret, "s3cret");
         let (line, headers, body) = requests.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(line, "POST /device HTTP/1.1");
         assert_eq!(

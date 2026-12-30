@@ -16,6 +16,17 @@ pub trait Platform: Send + Sync + 'static {
         true
     }
     fn read_session(&self) -> Result<Option<Zeroizing<String>>, Error>;
+    /// The device's own secret for reading what it must enforce, if it has one.
+    fn device_secret(&self) -> Option<String> {
+        None
+    }
+    fn save_device_secret(&self, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+    /// The push token this install was given, for registering the device.
+    fn push_token(&self) -> Option<String> {
+        None
+    }
     fn save_session(&self, token: &str) -> Result<(), Error>;
     fn begin_passkey(
         &self,
