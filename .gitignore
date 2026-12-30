@@ -21,3 +21,4 @@ build/
 # Worker runtime config and generated builds; commit templates only
 /workers/*/cloudflare.config.ts
 .cloudflare/
+server/cloudflare.config.ts

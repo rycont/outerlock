@@ -8,9 +8,9 @@ lock working the whole way and leaves every old row readable.
 - Dump the live D1 database and keep the dump. The wrangler token on the NAS
   cannot read D1; the `cf` CLI login can (`cf d1 query <id>` / `raw`), so read
   it from there and rebuild a local copy for the dry run.
-- Have these values ready: the D1 id, the KV ids (state and inbox), the R2
-  bucket, the NextDNS API key, the FCM service account JSON, the mailbox that
-  may command the lock, and the address the lock listens on.
+- Have these values ready: the D1 id, the R2 bucket, the NextDNS API key,
+  the FCM service account JSON, the mailbox that may command the lock, and the
+  address the lock listens on.
 - Point a preview at the new server with the dump loaded and run the checks in
   `ci/worker-build` against it.
 
@@ -27,17 +27,37 @@ the cutover and go on the post-deploy deletion list in §9.
 ## 3. Migration
 
 The table definitions live in `server/src/schema.ts`; the SQL in
-`server/migrations/0000_schema.sql` is generated from it with `drizzle-kit
-generate`, never written by hand. The cutover itself is data only, in two steps
-around that generated schema:
+`server/migrations/0000_schema.sql` is generated from it with `npm run
+migrations` (`drizzle-kit generate`), never written by hand. `npm run check`
+regenerates into a scratch copy of `migrations/` and fails on any difference, so
+a schema edit cannot land without its migration. (`drizzle-kit check` does not
+cover this: it validates the chain it already has and never compares that SQL
+against the schema.)
+
+The cutover itself is data only, in two steps around that generated schema:
 
 1. `server/migrations/cutover/1-rename.sql` renames every old table to
    `legacy_*`, which frees the real names.
-2. Apply the generated schema (`0000_schema.sql`, or `drizzle-kit migrate`).
+2. The generated schema creates the new tables.
 3. `server/migrations/cutover/2-copy.sql` copies the old rows into the new
    tables.
 
 Nothing is dropped; reversing means renaming back.
+
+Run these three steps once, from the NAS, before the first deploy, with the same
+commands the deploy uses so `d1_migrations` stays the one record of what has been
+applied:
+
+```sh
+cf d1 migrations apply "$OUTERLOCK_D1_ID" --dir server/migrations/cutover --pattern 'server/migrations/cutover/1-*.sql'
+cf d1 migrations apply "$OUTERLOCK_D1_ID" --dir server/migrations
+cf d1 migrations apply "$OUTERLOCK_D1_ID" --dir server/migrations/cutover --pattern 'server/migrations/cutover/2-*.sql'
+```
+
+Never by hand and never with `drizzle-kit migrate`: the deploy's apply would
+retry an unrecorded migration and fail. The deploy below repeats these behind a
+guard that finds them done and skips; delete that branch of
+`server/scripts/deploy.sh` once the cutover has succeeded.
 
 Check afterwards: `entities` holds every lock target with its kind, `sessions`
 holds the one live session, `ledger` has the same balance as before, and
@@ -45,8 +65,24 @@ holds the one live session, `ledger` has the same balance as before, and
 
 ## 4. Deploy
 
-The cutover deploys through Workers Builds, so the first deploy exercises the
-same path every later deploy uses. There is no manual `cf deploy` from the NAS.
+`npm run deploy` (from `server/`) is the whole deploy, run by Workers Builds
+from now on:
+
+1. Writes `cloudflare.config.ts` from the environment with
+   `ci/worker-production-config.py`, so the D1 id the migrations run against is
+   the one the worker is bound to. It removes the file again on exit.
+2. Asks the database whether the cutover is still pending (the old `entities`
+   table present, no `legacy_entities` yet). If it is, it applies
+   `cutover/1-rename.sql`, the generated schema and `cutover/2-copy.sql` in that
+   order. After the NAS has run the cutover (section 3) this finds nothing and
+   applies nothing. The guard checks the old shape rather than the presence of
+   `legacy_*` tables, because those are kept forever and `2-copy` is a plain
+   `INSERT`, so a looser guard would copy the ledger twice.
+3. Applies any pending migration from `migrations/`.
+4. `cf deploy`.
+
+The first deploy runs through Workers Builds so it exercises the same path every
+later deploy uses. There is no manual `cf deploy` from the NAS.
 
 Order:
 
