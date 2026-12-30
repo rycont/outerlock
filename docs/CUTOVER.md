@@ -58,6 +58,14 @@ him, with root directory `server`, build command `npm ci`, deploy command
 `npm run deploy`, and `CLOUDFLARE_API_TOKEN` plus
 `CLOUDFLARE_ACCOUNT_ID=151c47aea09345bea53fef9648b8b958` in the environment.
 
+The release manifest moved to R2, so the publish script changes with it. The
+one that publishes today is `/root/outerlock/rel59-b.sh` on the NAS: it uploads
+the artifact to `outerlock-releases` and then writes the manifest into KV. It
+now also uploads the same manifest as `latest.json` to the same bucket, and its
+`url` fields already point at `/releases/<platform>/<file>`, which is what the
+artifact route serves. The KV write stays until the cutover, because the old
+worker still reads it; delete that line once the new server is live.
+
 Before the real deploy, run `cf deploy --dry-run` and read the output. It must
 not contain an `Autoconfig` line: when it does, the CLI ignored
 `cloudflare.config.template.ts` and guessed the settings itself, and the deploy
