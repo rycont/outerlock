@@ -294,16 +294,26 @@ impl Api {
     /// 기능 상태는 이름 하나로 읽는다. 지금은 social-mode 하나다.
     pub fn feature_state(&self, token: &AccessToken, name: &str) -> Result<bool, Error> {
         #[derive(Deserialize)]
-        struct State {
+        struct Feature {
+            name: String,
             enabled: bool,
         }
-        Ok(self
-            .get::<State>(&format!("/feature-state/{name}"), token)?
-            .enabled)
+        #[derive(Deserialize)]
+        struct State {
+            features: Vec<Feature>,
+        }
+        // 서버는 스위치 전부를 한 번에 준다. 이름으로 골라 읽는다.
+        self.get::<State>("/feature-state", token)?
+            .features
+            .into_iter()
+            .find(|feature| feature.name == name)
+            .map(|feature| feature.enabled)
+            .ok_or(Error::Malformed)
     }
     /// 메서드가 상태 변경이다: DELETE는 기능을 끈다.
     pub fn feature_off(&self, token: &AccessToken, name: &str) -> Result<(), Error> {
-        let url = format!("{}/feature-state/{name}", self.1);
+        // 이름은 경로가 아니라 질의로 간다: DELETE /feature-state?name=
+        let url = format!("{}/feature-state?name={name}", self.1);
         let header = Zeroizing::new(format!("Bearer {}", token.raw.as_str()));
         let response = self
             .0
