@@ -6,6 +6,7 @@ import { serveMcp } from './mcp.ts'
 import {
     authenticationOptions,
     authenticationVerify,
+    logout,
     mintEnrolment,
     page,
     registrationOptions,
@@ -56,6 +57,8 @@ export default {
                               headers: { 'cache-control': 'no-store' },
                           },
                       )
+            if (url.pathname === '/auth/passkeys/logout')
+                return logout(request, env)
             if (url.pathname === '/auth/passkeys/login/options')
                 return authenticationOptions(env)
             if (url.pathname === '/auth/passkeys/login/verify')

@@ -209,6 +209,26 @@ export async function authenticationVerify(request: Request, env: Env) {
     })
 }
 
+/** POST /auth/passkeys/logout: end this session and clear the cookie. */
+export async function logout(request: Request, env: Env) {
+    const cookie = request.headers.get('cookie') ?? ''
+    const value =
+        request.headers.get('authorization')?.replace(/^Bearer /i, '') ??
+        cookie
+            .split(';')
+            .map((part) => part.trim())
+            .find((part) => part.startsWith('__Host-outerlock-session='))
+            ?.slice('__Host-outerlock-session='.length)
+    if (value)
+        await db(env)
+            .delete(passkeySessions)
+            .where(eq(passkeySessions.token, value))
+    return json({ ok: true }, 200, {
+        'set-cookie':
+            '__Host-outerlock-session=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0',
+    })
+}
+
 /** The page the phone opens to sign in. */
 export const page = () => `<!doctype html>
 <meta charset="utf-8">

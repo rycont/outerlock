@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mintEnrolment } from '../src/passkeys.ts'
+import { logout, mintEnrolment } from '../src/passkeys.ts'
 import { d1 } from './d1.ts'
 
 const env = () => {
@@ -12,6 +12,22 @@ CREATE TABLE passkey_sessions (token TEXT PRIMARY KEY, expires_at INTEGER NOT NU
 `)
     return { env: { AUTHORITY: made.db } as any, database: made.database }
 }
+
+describe('logout', () => {
+    it('drops the session and clears the cookie', async () => {
+        const { env: bound, database } = env()
+        database.prepare('INSERT INTO passkey_sessions VALUES (?, ?)').run('S'.repeat(43), Date.now() + 60_000)
+        const response = await logout(
+            new Request('https://outerlock.rycont.workers.dev/auth/passkeys/logout', {
+                method: 'POST',
+                headers: { cookie: `__Host-outerlock-session=${'S'.repeat(43)}` },
+            }),
+            bound,
+        )
+        expect(response.headers.get('set-cookie')).toContain('Max-Age=0')
+        expect(database.prepare('SELECT count(*) AS n FROM passkey_sessions').get()).toEqual({ n: 0 })
+    })
+})
 
 describe('enrolment', () => {
     it('mints a single-use token that dies after ten minutes', async () => {
