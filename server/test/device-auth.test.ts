@@ -22,7 +22,12 @@ const context = (
 beforeAll(() => {
     const made = d1()
     database = made.database
-    env = { DB: made.db, PASSKEY_ORIGIN: 'https://outerlock.rycont.workers.dev' }
+    // No grace here: these tests are about the gate itself.
+    env = {
+        DB: made.db,
+        PASSKEY_ORIGIN: 'https://outerlock.rycont.workers.dev',
+        LOCKED_GRACE_UNTIL: '0',
+    }
     database.exec(`
 CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL, groups TEXT NOT NULL) STRICT;
 CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
