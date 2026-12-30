@@ -72,6 +72,17 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$work/publish/outerlock-standalone.apk" \
             | grep -F "package: name='dev.rycont.outerlock' versionCode='$SHELL_VERSION_CODE'"
           sha256sum "$work/publish/outerlock-standalone.apk" | tee "$work/publish/outerlock-standalone.apk.sha256"
+      - name: Publish the APK to R2 and the release manifest
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.OUTERLOCK_R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.OUTERLOCK_RUNTIME_R2_BUCKET }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.OUTERLOCK_CLOUDFLARE_API_TOKEN }}
+          CF_SEND_TELEMETRY: 'false'
+        run: |
+          set -euo pipefail
+          ci/publish-apk.py \
+            "$RUNNER_TEMP/outerlock-standalone/publish/outerlock-standalone.apk" \
+            "$SHELL_VERSION_CODE" "v$SHELL_VERSION_CODE"
       - name: Save the signed APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

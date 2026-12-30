@@ -3,7 +3,6 @@ on:
   push:
     branches: [main]
     paths:
-      - app/**
       - laptop/**
       - outerlock-slint/**
       # Release tooling under ci/ never reaches the Flatpak; a commit that only
