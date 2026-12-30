@@ -1,0 +1,31 @@
+{
+  "name": "outerlock-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf deploy --dry-run",
+    "test": "vitest run",
+    "check": "oxlint -c ../.oxlintrc.json src && oxfmt -c ../.oxfmtrc.json --check 'src/**/*.ts'",
+    "format": "oxfmt -c ../.oxfmtrc.json --write 'src/**/*.ts'"
+  },
+  "dependencies": {
+    "@orpc/mcp": "^2.0.0-beta.55",
+    "@orpc/openapi": "^2.0.0-beta.55",
+    "@orpc/server": "^2.0.0-beta.55",
+    "@orpc/valibot": "^2.0.0-beta.55",
+    "@simplewebauthn/server": "14.2.0",
+    "drizzle-orm": "^0.44.0",
+    "valibot": "^1.6.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0",
+    "cf": "1.1.0",
+    "miniflare": "5.20261208.1",
+    "oxfmt": "0.74.0",
+    "oxlint": "1.89.0",
+    "typescript": "^7.0.2",
+    "vite": "8.1.0",
+    "vitest": "^3.2.0"
+  }
+}

@@ -1,0 +1,29 @@
+import * as v from 'valibot'
+import { base, owner, refuse } from '../auth.ts'
+import { db } from '../db.ts'
+import { featureState } from '../schema.ts'
+import { FEATURES } from '../features.ts'
+
+/** DELETE /feature-state?name=: switch one feature off. */
+export const featureClear = base
+    .route({
+        method: 'DELETE',
+        path: '/feature-state',
+        operationId: 'featureClear',
+    })
+    .use(owner)
+    .input(v.object({ name: v.string() }))
+    .output(v.object({ name: v.string(), enabled: v.boolean() }))
+    .handler(async ({ input, context }) => {
+        if (!FEATURES.includes(input.name as (typeof FEATURES)[number]))
+            refuse('NOT_FOUND', 'unknown_feature')
+        const store = db(context.env)
+        await store
+            .insert(featureState)
+            .values({ name: input.name, enabled: 0, updatedAt: Date.now() })
+            .onConflictDoUpdate({
+                target: featureState.name,
+                set: { enabled: 0, updatedAt: Date.now() },
+            })
+        return { name: input.name, enabled: false }
+    })

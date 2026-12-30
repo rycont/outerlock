@@ -1,0 +1,54 @@
+// A live passkey session is the whole authorization: one person, no roles.
+import '@orpc/openapi/extensions/route'
+import { ORPCError, os } from '@orpc/server'
+import { eq, gt } from 'drizzle-orm'
+import { db, type Env } from './db.ts'
+import { passkeySessions } from './schema.ts'
+
+export interface ApiContext {
+    env: Env
+    ctx: ExecutionContext
+    request: Request
+    resHeaders?: Headers
+}
+
+export const base = os.$context<ApiContext>()
+
+export const refuse = (code: string, error: string): never => {
+    throw new ORPCError(code, { data: { error } })
+}
+
+const token = (request: Request) =>
+    request.headers.get('authorization')?.replace(/^Bearer /i, '') ??
+    request.headers
+        .get('cookie')
+        ?.split(';')
+        .map((part) => part.trim())
+        .find((part) => part.startsWith('__Host-outerlock-session='))
+        ?.slice('__Host-outerlock-session='.length) ??
+    null
+
+export const owner = base.middleware(async ({ context, next }) => {
+    const { env, request } = context
+    if (new URL(request.url).origin !== env.PASSKEY_ORIGIN)
+        refuse('NOT_FOUND', 'not_found')
+    if (
+        !['GET', 'HEAD'].includes(request.method) &&
+        !request.headers.has('Authorization') &&
+        request.headers.get('Origin') !== env.PASSKEY_ORIGIN
+    )
+        refuse('FORBIDDEN', 'not_authorized')
+    const value = token(request)
+    const session = value
+        ? await db(env)
+              .select()
+              .from(passkeySessions)
+              .where(eq(passkeySessions.token, value))
+              .get()
+        : undefined
+    if (!session || session.expiresAt <= Date.now()) {
+        context.resHeaders?.set('www-authenticate', 'Bearer')
+        refuse('UNAUTHORIZED', 'not_authorized')
+    }
+    return next({ context })
+})

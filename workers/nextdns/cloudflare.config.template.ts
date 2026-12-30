@@ -1,2 +1,0 @@
-import { bindings, defineConfig } from 'cf/config';
-export default defineConfig({worker:{name:'outerlock-nextdns',entrypoint:'src/index.js',compatibilityDate:'2026-09-07',workersDev:true,previewUrls:true,triggers:[{type:'scheduled',schedule:'* * * * *'}],env:{AUTHORITY:bindings.d1({id: "<SET_AT_DEPLOY>"}),LOCK:bindings.kv({id: "<SET_AT_DEPLOY>"}),NEXTDNS_API_KEY:bindings.secret(),SYNC_ENABLED:bindings.text('1')}}});

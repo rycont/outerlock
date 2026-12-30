@@ -1,0 +1,64 @@
+// The whole store. One row per thing the server decides, no legacy columns.
+import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+
+/** What the lock can open: a package, a domain, a command, a site. */
+export const entities = sqliteTable('entities', {
+    name: text('name').primaryKey(),
+    /** android | dns | cli | network */
+    kind: text('kind').notNull(),
+    groups: text('groups', { mode: 'json' }).$type<string[]>().notNull(),
+})
+
+/** One open window. Empty targets with wildcard 0 means nothing is open. */
+export const sessions = sqliteTable('sessions', {
+    id: text('id').primaryKey(),
+    startsAt: integer('starts_at').notNull(),
+    endsAt: integer('ends_at').notNull(),
+    closedAt: integer('closed_at'),
+    rateNum: integer('rate_num').notNull(),
+    rateDen: integer('rate_den').notNull(),
+    wildcard: integer('wildcard').notNull(),
+})
+
+export const sessionTargets = sqliteTable(
+    'session_targets',
+    {
+        sessionId: text('session_id').notNull(),
+        entityName: text('entity_name').notNull(),
+    },
+    (table) => [primaryKey({ columns: [table.sessionId, table.entityName] })],
+)
+
+export const ledger = sqliteTable('ledger', {
+    id: text('id').primaryKey(),
+    at: integer('at').notNull(),
+    deltaSeconds: integer('delta_seconds').notNull(),
+    kind: text('kind').notNull(),
+    reason: text('reason').notNull(),
+})
+
+export const devices = sqliteTable('devices', {
+    id: text('id').primaryKey(),
+    platform: text('platform').notNull(),
+    token: text('token').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+})
+
+export const featureState = sqliteTable('feature_state', {
+    name: text('name').primaryKey(),
+    enabled: integer('enabled').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+})
+
+/** Passkeys live here, copied once from the old Relay storage. */
+export const passkeyCredentials = sqliteTable('passkey_credentials', {
+    id: text('id').primaryKey(),
+    publicKey: text('public_key').notNull(),
+    counter: integer('counter').notNull(),
+    createdAt: integer('created_at').notNull(),
+})
+
+export const passkeySessions = sqliteTable('passkey_sessions', {
+    token: text('token').primaryKey(),
+    expiresAt: integer('expires_at').notNull(),
+})
