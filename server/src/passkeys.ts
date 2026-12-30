@@ -1,0 +1,227 @@
+// Passkey login: the only way in. A session is a row in D1 and a cookie.
+import {
+    generateAuthenticationOptions,
+    generateRegistrationOptions,
+    verifyAuthenticationResponse,
+    verifyRegistrationResponse,
+} from '@simplewebauthn/server'
+import { eq } from 'drizzle-orm'
+import { db, type Env } from './db.ts'
+import {
+    passkeyChallenges,
+    passkeyCredentials,
+    passkeyEnrolments,
+    passkeySessions,
+} from './schema.ts'
+
+const CHALLENGE_TTL = 5 * 60_000
+const SESSION_TTL = 30 * 24 * 3_600_000
+const ORIGIN = (env: Env) => new URL(env.PASSKEY_ORIGIN).origin
+const RP_ID = (env: Env) => new URL(env.PASSKEY_ORIGIN).hostname
+
+const bytes = (value: Uint8Array) =>
+    btoa(String.fromCharCode(...value))
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '')
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+    Response.json(body, {
+        status,
+        headers: { 'cache-control': 'no-store', ...headers },
+    })
+
+const fail = (error: string, status = 400) => json({ error }, status)
+
+async function remember(env: Env, challenge: string, kind: string) {
+    await db(env)
+        .insert(passkeyChallenges)
+        .values({ challenge, kind, expiresAt: Date.now() + CHALLENGE_TTL })
+}
+
+async function forget(env: Env, challenge: string) {
+    const row = await db(env)
+        .select()
+        .from(passkeyChallenges)
+        .where(eq(passkeyChallenges.challenge, challenge))
+        .get()
+    if (!row || row.expiresAt <= Date.now()) return null
+    await db(env)
+        .delete(passkeyChallenges)
+        .where(eq(passkeyChallenges.challenge, challenge))
+    return row
+}
+
+/** POST /auth/passkeys/registration-tokens: an owner session mints one. */
+export async function mintEnrolment(env: Env) {
+    const token = bytes(crypto.getRandomValues(new Uint8Array(32)))
+    await db(env)
+        .insert(passkeyEnrolments)
+        .values({ token, expiresAt: Date.now() + 10 * 60_000 })
+    return json({ registrationToken: token })
+}
+
+export async function registrationOptions(request: Request, env: Env) {
+    const { token } = (await request.json()) as { token?: string }
+    const enrolment = token
+        ? await db(env)
+              .select()
+              .from(passkeyEnrolments)
+              .where(eq(passkeyEnrolments.token, token))
+              .get()
+        : undefined
+    if (!enrolment || enrolment.expiresAt <= Date.now())
+        return fail('invalid registration token', 403)
+    const existing = await db(env).select().from(passkeyCredentials).all()
+    const options = await generateRegistrationOptions({
+        rpName: 'outerlock',
+        rpID: RP_ID(env),
+        userName: 'owner',
+        attestationType: 'none',
+        excludeCredentials: existing.map((credential) => ({
+            id: credential.id,
+        })),
+        authenticatorSelection: {
+            residentKey: 'preferred',
+            userVerification: 'preferred',
+        },
+    })
+    await remember(env, options.challenge, 'registration')
+    return json(options)
+}
+
+export async function registrationVerify(request: Request, env: Env) {
+    const { response, token } = (await request.json()) as {
+        response?: any
+        token?: string
+    }
+    if (!response) return fail('missing response')
+    const enrolment = token
+        ? await db(env)
+              .select()
+              .from(passkeyEnrolments)
+              .where(eq(passkeyEnrolments.token, token))
+              .get()
+        : undefined
+    if (!enrolment || enrolment.expiresAt <= Date.now())
+        return fail('invalid registration token', 403)
+    const pending = await forget(env, response.response?.clientDataJSON
+        ? JSON.parse(atob(response.response.clientDataJSON.replace(/-/g, '+').replace(/_/g, '/'))).challenge
+        : '')
+    if (!pending || pending.kind !== 'registration')
+        return fail('unknown challenge')
+    const verification = await verifyRegistrationResponse({
+        response,
+        expectedChallenge: pending.challenge,
+        expectedOrigin: ORIGIN(env),
+        expectedRPID: RP_ID(env),
+    })
+    if (!verification.verified || !verification.registrationInfo)
+        return fail('registration not verified')
+    const { credential } = verification.registrationInfo
+    await db(env).insert(passkeyCredentials).values({
+        id: credential.id,
+        publicKey: bytes(credential.publicKey),
+        counter: credential.counter,
+        createdAt: Date.now(),
+    })
+    await db(env)
+        .delete(passkeyEnrolments)
+        .where(eq(passkeyEnrolments.token, token as string))
+    return json({ verified: true })
+}
+
+export async function authenticationOptions(env: Env) {
+    const existing = await db(env).select().from(passkeyCredentials).all()
+    if (!existing.length) return fail('no passkey enrolled', 404)
+    const options = await generateAuthenticationOptions({
+        rpID: RP_ID(env),
+        allowCredentials: existing.map((credential) => ({
+            id: credential.id,
+        })),
+        userVerification: 'preferred',
+    })
+    await remember(env, options.challenge, 'authentication')
+    return json(options)
+}
+
+export async function authenticationVerify(request: Request, env: Env) {
+    const { response } = (await request.json()) as { response?: any }
+    if (!response) return fail('missing response')
+    const client = JSON.parse(
+        atob(
+            String(response.response?.clientDataJSON ?? '')
+                .replace(/-/g, '+')
+                .replace(/_/g, '/'),
+        ),
+    )
+    const pending = await forget(env, client.challenge)
+    if (!pending || pending.kind !== 'authentication')
+        return fail('unknown challenge')
+    const credential = await db(env)
+        .select()
+        .from(passkeyCredentials)
+        .where(eq(passkeyCredentials.id, response.id))
+        .get()
+    if (!credential) return fail('unknown credential', 404)
+    const verification = await verifyAuthenticationResponse({
+        response,
+        expectedChallenge: pending.challenge,
+        expectedOrigin: ORIGIN(env),
+        expectedRPID: RP_ID(env),
+        credential: {
+            id: credential.id,
+            publicKey: Uint8Array.from(atob(credential.publicKey.replace(/-/g, '+').replace(/_/g, '/')), (character) => character.charCodeAt(0)),
+            counter: credential.counter,
+        },
+    })
+    if (!verification.verified) return fail('not verified', 401)
+    await db(env)
+        .update(passkeyCredentials)
+        .set({ counter: verification.authenticationInfo.newCounter })
+        .where(eq(passkeyCredentials.id, credential.id))
+    const token = bytes(crypto.getRandomValues(new Uint8Array(32)))
+    await db(env)
+        .insert(passkeySessions)
+        .values({ token, expiresAt: Date.now() + SESSION_TTL })
+    return json(
+        { verified: true },
+        200,
+        {
+            'set-cookie': `__Host-outerlock-session=${token}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL / 1000)}`,
+        },
+    )
+}
+
+/** The page the phone opens to sign in. */
+export const page = () => `<!doctype html>
+<meta charset="utf-8">
+<title>outerlock</title>
+<body>
+<button id="login">로그인</button>
+<script type="module">
+const fromBase64url = (value) => Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')), (c) => c.charCodeAt(0))
+const toBase64url = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')
+document.querySelector('#login').onclick = async () => {
+  const options = await (await fetch('/auth/passkeys/login/options', { method: 'POST' })).json()
+  options.challenge = fromBase64url(options.challenge)
+  for (const credential of options.allowCredentials ?? []) credential.id = fromBase64url(credential.id)
+  const credential = await navigator.credentials.get({ publicKey: options })
+  const body = {
+    response: {
+      id: credential.id,
+      rawId: toBase64url(credential.rawId),
+      type: credential.type,
+      response: {
+        clientDataJSON: toBase64url(credential.response.clientDataJSON),
+        authenticatorData: toBase64url(credential.response.authenticatorData),
+        signature: toBase64url(credential.response.signature),
+        userHandle: credential.response.userHandle ? toBase64url(credential.response.userHandle) : null,
+      },
+    },
+  }
+  const result = await fetch('/auth/passkeys/login/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  document.body.textContent = result.ok ? '로그인됨' : '실패'
+}
+</script>
+`

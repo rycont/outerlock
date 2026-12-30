@@ -58,6 +58,19 @@ export const passkeyCredentials = sqliteTable('passkey_credentials', {
     createdAt: integer('created_at').notNull(),
 })
 
+/** A challenge lives until the response that answers it arrives. */
+export const passkeyChallenges = sqliteTable('passkey_challenges', {
+    challenge: text('challenge').primaryKey(),
+    kind: text('kind').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+})
+
+/** One-time token that lets an owner session enrol another authenticator. */
+export const passkeyEnrolments = sqliteTable('passkey_enrolments', {
+    token: text('token').primaryKey(),
+    expiresAt: integer('expires_at').notNull(),
+})
+
 export const passkeySessions = sqliteTable('passkey_sessions', {
     token: text('token').primaryKey(),
     expiresAt: integer('expires_at').notNull(),

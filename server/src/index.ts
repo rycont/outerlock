@@ -1,4 +1,13 @@
 import { serveApi } from './api.ts'
+import { isOwner } from './auth.ts'
+import {
+    authenticationOptions,
+    authenticationVerify,
+    mintEnrolment,
+    page,
+    registrationOptions,
+    registrationVerify,
+} from './passkeys.ts'
 import { receiveMail } from './mail.ts'
 import { decay, minute, noon } from './crons.ts'
 import type { Env } from './db.ts'
@@ -8,8 +17,35 @@ export default {
         const answered = await serveApi(request, env, ctx)
         if (answered) return answered
         const url = new URL(request.url)
-        if (url.pathname.startsWith('/releases/'))
+        if (url.pathname.startsWith('/auth/passkeys')) {
+            if (url.pathname === '/auth/passkeys' && request.method === 'GET')
+                return new Response(page(), {
+                    headers: {
+                        'content-type': 'text/html; charset=utf-8',
+                        'cache-control': 'no-store',
+                        'x-content-type-options': 'nosniff',
+                        'referrer-policy': 'no-referrer',
+                        'content-security-policy':
+                            "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+                    },
+                })
+            if (url.pathname === '/auth/passkeys/registration-tokens')
+                return (await isOwner(request, env))
+                    ? mintEnrolment(env)
+                    : Response.json(
+                          { error: 'not_authorized' },
+                          { status: 403, headers: { 'cache-control': 'no-store' } },
+                      )
+            if (url.pathname === '/auth/passkeys/login/options')
+                return authenticationOptions(env)
+            if (url.pathname === '/auth/passkeys/login/verify')
+                return authenticationVerify(request, env)
+            if (url.pathname === '/auth/passkeys/register/options')
+                return registrationOptions(request, env)
+            if (url.pathname === '/auth/passkeys/register/verify')
+                return registrationVerify(request, env)
             return new Response('not found', { status: 404 })
+        }
         return new Response('not found', { status: 404 })
     },
     async email(message: ForwardableEmailMessage, env: Env, ctx: ExecutionContext) {

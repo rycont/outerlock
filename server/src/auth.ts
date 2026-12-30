@@ -28,6 +28,18 @@ const token = (request: Request) =>
         ?.slice('__Host-outerlock-session='.length) ??
     null
 
+/** True when the request carries a live owner session. */
+export async function isOwner(request: Request, env: Env) {
+    const value = token(request)
+    if (!value) return false
+    const session = await db(env)
+        .select()
+        .from(passkeySessions)
+        .where(eq(passkeySessions.token, value))
+        .get()
+    return Boolean(session && session.expiresAt > Date.now())
+}
+
 export const owner = base.middleware(async ({ context, next }) => {
     const { env, request } = context
     if (new URL(request.url).origin !== env.PASSKEY_ORIGIN)
