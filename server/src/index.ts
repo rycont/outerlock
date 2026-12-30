@@ -1,5 +1,7 @@
 import { serveApi } from './api.ts'
 import { isOwner } from './auth.ts'
+import { releases } from './releases.ts'
+import { ASSETLINKS } from './assetlinks.ts'
 import {
     authenticationOptions,
     authenticationVerify,
@@ -17,6 +19,16 @@ export default {
         const answered = await serveApi(request, env, ctx)
         if (answered) return answered
         const url = new URL(request.url)
+        if (url.pathname === '/.well-known/assetlinks.json') {
+            if (new URL(env.PASSKEY_ORIGIN).origin !== url.origin)
+                return new Response('not found', { status: 404 })
+            return new Response(ASSETLINKS, {
+                headers: {
+                    'content-type': 'application/json; charset=utf-8',
+                    'cache-control': 'public, max-age=300',
+                },
+            })
+        }
         if (url.pathname.startsWith('/auth/passkeys')) {
             if (url.pathname === '/auth/passkeys' && request.method === 'GET')
                 return new Response(page(), {
@@ -46,6 +58,8 @@ export default {
                 return registrationVerify(request, env)
             return new Response('not found', { status: 404 })
         }
+        const artifact = await releases(request, env, url)
+        if (artifact) return artifact
         return new Response('not found', { status: 404 })
     },
     async email(message: ForwardableEmailMessage, env: Env, ctx: ExecutionContext) {
