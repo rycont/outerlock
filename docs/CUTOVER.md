@@ -5,7 +5,9 @@ lock working the whole way and leaves every old row readable.
 
 ## 1. Before anything
 
-- Dump the live D1 database and keep the dump.
+- Dump the live D1 database and keep the dump. The wrangler token on the NAS
+  cannot read D1; the `cf` CLI login can (`cf d1 query <id>` / `raw`), so read
+  it from there and rebuild a local copy for the dry run.
 - Have these values ready: the D1 id, the KV ids (state and inbox), the R2
   bucket, the NextDNS API key, the FCM service account JSON, the mailbox that
   may command the lock, and the address the lock listens on.
@@ -30,9 +32,18 @@ holds the one live session, `ledger` has the same balance as before, and
 
 ## 4. Deploy
 
-Deploy the new server, then delete the Relay Durable Object class in the same
-wrangler migration (`deleted_classes`). Its storage held the old passkeys and
-sessions; he agreed to re-enrol instead of copying them.
+Deploy the new server from the NAS: `cd server && npm ci && npm run deploy`.
+The Relay Durable Object class is declared through `exports` in the config;
+dropping the declaration is what removes it. Confirm it in the deploy output
+(`exports reconciliation`) — the class must be gone when the run ends. Its
+storage held the old passkeys and sessions; he agreed to re-enrol instead of
+copying them.
+
+Workers Builds still points at the deleted `workers/main`, which is why no push
+deploys anything right now. That trigger is dashboard-only for us: one step for
+him, with root directory `server`, build command `npm ci`, deploy command
+`npm run deploy`, and `CLOUDFLARE_API_TOKEN` plus
+`CLOUDFLARE_ACCOUNT_ID=151c47aea09345bea53fef9648b8b958` in the environment.
 
 ## 5. Enrol
 
@@ -55,9 +66,25 @@ the only address that commands the lock. Send one real mail with
 The Slint client must move in the same deploy: `/locked`, `/unlock` (GET and
 POST), `/feature-state`, `/balance`, `/device`. Nothing else answers.
 
+The client cannot update itself after this: it looks for the manifest at
+`/releases/version/current.json`, which the old worker served from KV and this
+one does not serve at all. So the phone gets the new build over adb (lock ops
+has wireless adb), then enrols.
+
+The desktop takes the Flatpak publish from the same push and updates with
+`flatpak update` on xflip — but only if xflip runs the Flatpak build. If it
+still runs the Compose JAR, move it to the Flatpak first: nothing else keeps
+the PC lock alive.
+
+After the first successful session the app posts its FCM token to `/device`.
+Until that happens the server has no device to push to, so check `/device` rows
+(or a real lock change) before trusting the push path.
+
 ## 8. Afterwards
 
 - `GET /releases/manifest` answers with the same shape as before.
+- `/releases/{platform}/{name}` still reads the same R2 keys, so artifacts
+  download exactly as before; only the manifest path changed.
 - The NextDNS profile is reconciled on the first state change: every entity of
   kind dns is active exactly while the open session does not cover it.
 - `/push/status` is gone; FCM is the only push path.
