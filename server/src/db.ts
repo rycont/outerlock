@@ -14,6 +14,7 @@ export interface Env {
     ENROL_SECRET?: string
     NEXTDNS_API_KEY?: string
     NEXTDNS_API_BASE?: string
+    NEXTDNS_DRYRUN?: string
     FCM_SERVICE_ACCOUNT?: string
     EMAIL?: SendEmail
 }

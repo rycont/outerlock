@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest'
+import { mintEnrolment } from '../src/passkeys.ts'
+import { d1 } from './d1.ts'
+
+const env = () => {
+    const made = d1()
+    made.database.exec(`
+CREATE TABLE passkey_enrolments (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
+CREATE TABLE passkey_credentials (id TEXT PRIMARY KEY, public_key TEXT NOT NULL, counter INTEGER NOT NULL, created_at INTEGER NOT NULL) STRICT;
+CREATE TABLE passkey_challenges (challenge TEXT PRIMARY KEY, kind TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
+CREATE TABLE passkey_sessions (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
+`)
+    return { env: { AUTHORITY: made.db } as any, database: made.database }
+}
+
+describe('enrolment', () => {
+    it('mints a single-use token that dies after ten minutes', async () => {
+        const { env: bound, database } = env()
+        const response = await mintEnrolment(bound)
+        const { registrationToken } = await response.json()
+        expect(registrationToken).toMatch(/^[A-Za-z0-9_-]{43}$/)
+        const row = database
+            .prepare('SELECT expires_at FROM passkey_enrolments WHERE token = ?')
+            .get(registrationToken) as any
+        expect(row.expires_at - Date.now()).toBeLessThanOrEqual(10 * 60_000)
+        expect(row.expires_at - Date.now()).toBeGreaterThan(9 * 60_000)
+    })
+})

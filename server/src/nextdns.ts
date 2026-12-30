@@ -37,7 +37,12 @@ async function set(env: Env, domain: string, active: boolean) {
         )
 }
 
-/** Reconcile the denylist with the current lock state. Idempotent. */
+/**
+ * Reconcile the denylist with the current lock state. Idempotent.
+ *
+ * With NEXTDNS_DRYRUN=1 it works out the same diff, logs it and writes nothing,
+ * so the block list can be compared against the catalog before it changes shape.
+ */
 export async function sync(env: Env) {
     if (!env.NEXTDNS_API_KEY) return
     const store = db(env)
@@ -51,12 +56,22 @@ export async function sync(env: Env) {
                   .map((row) => row.name),
     )
     const live = await list(env)
+    const changes: { domain: string; active: boolean }[] = []
     for (const domain of domains) {
         const want = blocked.has(domain.name)
         const now = live.find((row) => row.id === domain.name)?.active === true
-        if (want !== now) await set(env, domain.name, want)
+        if (want !== now) changes.push({ domain: domain.name, active: want })
     }
     for (const row of live)
         if (!domains.some((domain) => domain.name === row.id) && row.active)
-            await set(env, row.id, false)
+            changes.push({ domain: row.id, active: false })
+    if (env.NEXTDNS_DRYRUN === '1') {
+        console.log(
+            'nextdns dry run',
+            JSON.stringify({ changes, tracked: domains.length, live: live.length }),
+        )
+        return changes
+    }
+    for (const change of changes) await set(env, change.domain, change.active)
+    return changes
 }

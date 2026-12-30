@@ -114,6 +114,16 @@ describe('the NextDNS sync', () => {
         expect(active('old.example')).toBe(false)
     })
 
+    it('reports the diff and writes nothing in a dry run', async () => {
+        stub()
+        const changes = await sync({ ...env, NEXTDNS_DRYRUN: '1' })
+        expect(changes).toEqual([
+            { domain: 'x.com', active: true },
+            { domain: 'instagram.com', active: true },
+        ])
+        expect(calls.filter((call) => call.method === 'PATCH')).toEqual([])
+    })
+
     it('does nothing without an API key', async () => {
         stub()
         await sync({ AUTHORITY: env.AUTHORITY })
