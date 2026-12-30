@@ -72,6 +72,13 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$work/publish/outerlock-standalone.apk" \
             | grep -F "package: name='dev.rycont.outerlock' versionCode='$SHELL_VERSION_CODE'"
           sha256sum "$work/publish/outerlock-standalone.apk" | tee "$work/publish/outerlock-standalone.apk.sha256"
+      - name: Install the pinned Cloudflare CLI
+        run: |
+          set -euo pipefail
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/outerlock-cf" cf@1.4.0
+          cf="$RUNNER_TEMP/outerlock-cf/node_modules/.bin/cf"
+          test "$("$cf" --version)" = '1.4.0'
+          printf '%s\n' "$RUNNER_TEMP/outerlock-cf/node_modules/.bin" >>"$GITHUB_PATH"
       - name: Publish the APK to R2 and the release manifest
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.OUTERLOCK_R2_ACCOUNT_ID }}
