@@ -32,7 +32,7 @@ test('only effective state changes enqueue, even after a fresh process; lists ar
     assert.equal(db.alarm, undefined)
     await observeFcmPolicy(db, { ...locked, list: '[1,2]' }, 300)
     await deliverFcmPolicy(db, params, 301)
-    assert.equal(out[0].message.android.priority, 'NORMAL')
+    assert.equal(out[0].message.android.priority, 'HIGH')
     await observeFcmPolicy(db, open, 400)
     await deliverFcmPolicy(db, params, 401)
     await observeFcmPolicy(db, locked, 500)
@@ -93,7 +93,7 @@ test('FCM HTTP v1 uses only the approved data, classifies refusals, and backs of
         new Response(null, { status: 503, headers: { 'retry-after': '7' } }),
     ];
     const send = await makeFcmSender(env, async (url, init) => { requests.push({ url, init }); return responses.shift() });
-    assert.equal(await send('HIGH'), 'sent');
+    assert.deepEqual(await send("HIGH"), { result: "sent", status: 200 });
     assert.equal(await send('NORMAL'), 'rejected');
     assert.deepEqual(await send('NORMAL'), { retryAfterMs: 70000 });
     assert.deepEqual(await send('NORMAL'), { retryAfterMs: 7000 });
