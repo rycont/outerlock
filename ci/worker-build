@@ -2,24 +2,16 @@
 set -euo pipefail
 umask 077
 [[ ${1:-} == workers-fixture ]]
-for worker in main mail nextdns; do
-  (
-    cd "workers/$worker"
-    test ! -e cloudflare.config.ts
-    trap 'rm -f cloudflare.config.ts' EXIT
-    python3 ../../ci/worker-fixture-config.py "$worker" > cloudflare.config.ts
-    unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
-    npm ci --ignore-scripts --no-audit --no-fund
-    # main은 index.html이 없다(패스키 페이지를 ?raw로 인라인한다). `cf build`는
-    # 그 경우 UNRESOLVED_ENTRY로 멈춰 번들을 만들지 못하므로, 번들을 만드는
-    # 배포 dry-run으로 빌드한다. 클라이언트 자산을 만들지 않아 배포 결과도 같다.
-    if [[ "$worker" == main ]]; then
-      node_modules/.bin/cf deploy --dry-run > /dev/null
-    else
-      npm run build
-    fi
-    node_modules/.bin/cf workers versions create --prebuilt --dry-run
-    if [[ "$worker" == main ]]; then npm test; node --test test/noon-cutoff.test.js; fi
-    if [[ "$worker" == mail ]]; then node --test test/mail-routing.test.mjs; fi
-  )
-done
+cd server
+test ! -e cloudflare.config.ts
+trap 'rm -f cloudflare.config.ts' EXIT
+python3 ../ci/worker-fixture-config.py > cloudflare.config.ts
+unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+npm ci --ignore-scripts --no-audit --no-fund
+# main은 index.html이 없다(패스키 페이지를 ?raw로 인라인한다). `cf build`는
+# 그 경우 UNRESOLVED_ENTRY로 멈춰 번들을 만들지 못하므로, 번들을 만드는
+# 배포 dry-run으로 빌드한다. 클라이언트 자산을 만들지 않아 배포 결과도 같다.
+node_modules/.bin/cf deploy --dry-run > /dev/null
+node_modules/.bin/cf workers versions create --prebuilt --dry-run
+npm run check
+npm test

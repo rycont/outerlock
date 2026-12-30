@@ -6,7 +6,8 @@
     "dev": "cf dev",
     "build": "cf deploy --dry-run",
     "test": "vitest run",
-    "check": "oxlint -c ../.oxlintrc.json src && oxfmt -c ../.oxfmtrc.json --check 'src/**/*.ts'",
+    "check": "oxlint -c ../.oxlintrc.json src && oxfmt -c ../.oxfmtrc.json --check 'src/**/*.ts' && node scripts/check-migrations.mjs",
+    "migrations": "drizzle-kit generate",
     "format": "oxfmt -c ../.oxfmtrc.json --write 'src/**/*.ts'"
   },
   "dependencies": {
