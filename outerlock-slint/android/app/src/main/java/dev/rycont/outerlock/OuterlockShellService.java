@@ -22,7 +22,7 @@ public final class OuterlockShellService extends IOuterlockShell.Stub {
                 android.util.Log.i("OuterlockShell", "service library " + name + " unavailable: " + error);
             }
         }
-        android.util.Log.e("OuterlockShell", "no service library; every call will fall back to rish");
+        android.util.Log.e("OuterlockShell", "no service library; nothing can be applied");
         return false;
     }
 

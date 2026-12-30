@@ -48,7 +48,7 @@ public final class ShellBridge {
             return false;
         }
         if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            // 첫 사용에서 한 번만 묻는다. 거절하면 rish 경로가 계속 맡는다.
+            // 첫 사용에서 한 번만 묻는다. 거절하면 아무것도 정지되지 않는다.
             synchronized (LOCK) {
                 if (!permissionAsked) {
                     permissionAsked = true;

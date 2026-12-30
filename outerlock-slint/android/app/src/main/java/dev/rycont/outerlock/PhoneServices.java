@@ -121,31 +121,6 @@ public final class PhoneServices {
             .setContentTitle("Outerlock").setContentText(locked?"잠겼어요.":"잠금이 풀렸어요.").setAutoCancel(true).build());
     }
 
-    /** Packager may provide the exact official Shizuku rish DEX as an APK asset. */
-    private File rishDex() throws Exception {
-        File dex=new File(context.getCodeCacheDir(),"rish_shizuku.dex");
-        if (dex.isFile() && !dex.canWrite()) return dex;
-        File temp=File.createTempFile("rish-", ".dex",context.getCodeCacheDir());
-        try (InputStream in=context.getAssets().open("rish_shizuku.dex");
-             OutputStream out=Files.newOutputStream(temp.toPath())) {
-            // Android 14 rejects writable DEX. The already-open descriptor can still populate it.
-            if(!temp.setReadOnly()) throw new Exception();
-            byte[] buffer=new byte[8192]; int size; long total=0;
-            while((size=in.read(buffer))!=-1) {
-                total+=size; if(total>2_097_152) throw new Exception(); out.write(buffer,0,size);
-            }
-            if(total<128 || !temp.renameTo(dex)) throw new Exception();
-        } finally { Files.deleteIfExists(temp.toPath()); }
-        return dex;
-    }
-
-    /** Rust runs rish itself; Java only hands over the prepared read-only DEX. */
-    public String rishDexPath() {
-        synchronized (LOCK) {
-            try { return rishDex().getAbsolutePath(); } catch (Exception ignored) { return ""; }
-        }
-    }
-
     private boolean fineLocation() { return context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED; }
     private boolean backgroundLocation() { return Build.VERSION.SDK_INT<29||context.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)==PackageManager.PERMISSION_GRANTED; }
     private PendingIntent intent(String id) {

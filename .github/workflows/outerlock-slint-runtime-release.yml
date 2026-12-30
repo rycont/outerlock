@@ -425,21 +425,9 @@ jobs:
           APK_STORE_PW: ${{ secrets.OUTERLOCK_ANDROID_KEYSTORE_PASSWORD }}
           APK_SIGNING_ALIAS: ${{ vars.OUTERLOCK_ANDROID_KEY_ALIAS }}
           FIREBASE_CONFIG_B64: ${{ secrets.OUTERLOCK_ANDROID_GOOGLE_SERVICES_JSON_B64 }}
-          RISH_DEX_GZ_B64: ${{ secrets.OUTERLOCK_RISH_DEX_GZ_B64 }}
-          RISH_DEX_SHA256: ${{ vars.OUTERLOCK_RISH_DEX_SHA256 }}
         run: |
           set -euo pipefail
           umask 077
-          if [[ -n "${RISH_DEX_GZ_B64:-}" ]]; then
-            rish=$(mktemp "$RUNNER_TEMP/outerlock-rish.XXXXXXXX")
-            trap 'rm -f -- "$rish"' EXIT
-            printf '%s' "$RISH_DEX_GZ_B64" | base64 -d | gzip -dc | head -c 90001 >"$rish"
-            test -s "$rish"
-            test "$(wc -c <"$rish")" -le 90000
-            export RISH_DEX_B64
-            RISH_DEX_B64=$(base64 -w0 -- "$rish")
-            unset RISH_DEX_GZ_B64
-          fi
           export ARTIFACTS="$PWD/out/downloaded"
           export OUTPUT="$RUNNER_TEMP/outerlock-release/publish"
           bash ci/sign-release.sh

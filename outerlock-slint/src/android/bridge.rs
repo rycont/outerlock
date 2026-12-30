@@ -140,37 +140,24 @@ impl Platform for Phone {
     }
     fn apply_phone_policy(&self, packages: &BTreeSet<String>) -> Result<Option<&'static str>, String> {
         crate::alog!("apply: {} packages wanted", packages.len());
-        // 셸 서비스가 붙어 있으면 IPackageManager로 직접 맞춘다. 붙지 않았거나 실패하면
-        // 아래 rish 경로가 그대로 맡는다(그 경로가 없어지기 전까지는 항상 남는 폴백).
-        match self.apply_via_service(packages) {
-            Some(applied) => {
-                crate::alog!(
-                    "apply: service path -> {}",
-                    match &applied {
-                        Ok(None) => "applied and confirmed".to_string(),
-                        Ok(Some(reason)) => format!("unconfirmed: {reason}"),
-                        Err(error) => format!("failed: {error}"),
-                    }
-                );
-                return applied;
+        // The Shizuku service is the only way to apply. Without it nothing is
+        // suspended, and the screen says so instead of pretending.
+        let applied = match self.apply_via_service(packages) {
+            Some(applied) => applied,
+            None => {
+                crate::alog!("apply: service unavailable");
+                return Err(crate::android::shizuku::SERVICE_UNAVAILABLE.to_string());
             }
-            None => crate::alog!("apply: service path unavailable, using rish"),
-        }
-        let dex = self
-            .text("rishDexPath")
-            .map_err(|_| crate::android::shizuku::rish::DEX_UNAVAILABLE.to_string())?;
-        let result = crate::android::shizuku::rish::apply(&dex, packages);
-        // A path that only says "I ran" is not an apply. The rish path re-reads the
-        // device and reports what it found, and so does this line.
+        };
         crate::alog!(
-            "apply: rish path -> {}",
-            match &result {
+            "apply: service path -> {}",
+            match &applied {
                 Ok(None) => "applied and confirmed".to_string(),
                 Ok(Some(reason)) => format!("unconfirmed: {reason}"),
                 Err(error) => format!("failed: {error}"),
             }
         );
-        result
+        applied
     }
     fn reconcile_phone(&self, state: &LockState) -> Result<(), String> {
         // 집행은 Rust가 직접 하고, 알람·알림은 이 경로에 없다. 알림은 푸시를 받은
@@ -315,7 +302,7 @@ pub extern "system" fn Java_dev_rycont_outerlock_HomeReceiver_runArrival(
 }
 
 impl Phone {
-    /// 서비스 경로. 서비스가 없으면 None을 돌려 rish 폴백으로 넘긴다.
+    /// 서비스 경로. 서비스가 붙지 않았으면 None.
     fn apply_via_service(
         &self,
         packages: &BTreeSet<String>,
@@ -359,14 +346,14 @@ impl Phone {
         if !suspend.is_empty() {
             let reply = self.service_reply(&Request::Suspend { packages: suspend.clone() })?;
             if !reply.ok {
-                return Some(Err(reply.error.unwrap_or_else(|| crate::android::shizuku::rish::APPLY_FAILED.into())));
+                return Some(Err(reply.error.unwrap_or_else(|| crate::android::shizuku::APPLY_FAILED.into())));
             }
             failed.extend(reply.refused);
         }
         if !unsuspend.is_empty() {
             let reply = self.service_reply(&Request::Unsuspend { packages: unsuspend.clone() })?;
             if !reply.ok {
-                return Some(Err(reply.error.unwrap_or_else(|| crate::android::shizuku::rish::APPLY_FAILED.into())));
+                return Some(Err(reply.error.unwrap_or_else(|| crate::android::shizuku::APPLY_FAILED.into())));
             }
             failed.extend(reply.refused);
         }
@@ -407,7 +394,7 @@ impl Phone {
                     }
                 }
                 if store_failed {
-                    return Some(Ok(Some(crate::android::shizuku::rish::STORE_FAILED)));
+                    return Some(Ok(Some(crate::android::shizuku::STORE_FAILED)));
                 }
             }
         }
@@ -425,11 +412,11 @@ impl Phone {
                 || suspend.iter().any(|name| !now_suspended.contains(name))
                 || unsuspend.iter().any(|name| now_suspended.contains(name));
             if wrong {
-                return Some(Err(crate::android::shizuku::rish::APPLY_FAILED.to_string()));
+                return Some(Err(crate::android::shizuku::APPLY_FAILED.to_string()));
             }
         }
         if !failed.is_empty() {
-            return Some(Err(crate::android::shizuku::rish::APPLY_FAILED.to_string()));
+            return Some(Err(crate::android::shizuku::APPLY_FAILED.to_string()));
         }
         let _ = super::shizuku::service::own_package;
         Some(Ok(None))

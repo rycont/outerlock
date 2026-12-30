@@ -225,7 +225,7 @@ impl Controller {
                 self.next_sync = Instant::now();
             }
             Command::RetryShizuku => {
-                // The card is an invitation to try again. Running rish is also
+                // The card is an invitation to try again. Talking to Shizuku is also
                 // what makes Shizuku show its permission dialog when the grant
                 // is missing, so the retry is the request.
                 self.view.shizuku_problem.clear();
