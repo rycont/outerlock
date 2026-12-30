@@ -352,8 +352,8 @@ impl Phone {
             .collect();
         let (mut suspend, mut unsuspend) =
             crate::lock_plan::plan(packages, &suspended, own.as_deref());
-        suspend.retain(|name| installed.contains(name));
-        unsuspend.retain(|name| installed.contains(name));
+        crate::lock_plan::retain_installed(&mut suspend, &installed);
+        crate::lock_plan::retain_installed(&mut unsuspend, &installed);
         crate::alog!(
             "apply: service state asked={} installed={} suspended={}",
             state.packages.len(),
@@ -426,15 +426,21 @@ impl Phone {
                 .filter(|entry| entry.installed && entry.suspended)
                 .map(|entry| entry.name.clone())
                 .collect();
+            // A package the package manager refuses must not fail the rest: they
+            // are already applied, and the refusal is reported on its own.
             let wrong = !after.ok
-                || suspend.iter().any(|name| !now_suspended.contains(name))
-                || unsuspend.iter().any(|name| now_suspended.contains(name));
+                || suspend
+                    .iter()
+                    .any(|name| !failed.contains(name) && !now_suspended.contains(name))
+                || unsuspend
+                    .iter()
+                    .any(|name| !failed.contains(name) && now_suspended.contains(name));
             if wrong {
                 return Err(crate::android::shizuku::APPLY_FAILED.to_string());
             }
         }
         if !failed.is_empty() {
-            return Err(crate::android::shizuku::APPLY_FAILED.to_string());
+            crate::alog!("apply: refused {}", failed.join(","));
         }
         let _ = super::shizuku::service::own_package;
         Ok(None)

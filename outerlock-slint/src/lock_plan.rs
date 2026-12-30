@@ -18,113 +18,6 @@ pub fn safe(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_')
 }
 
-/// `User 0: ...` 줄을 유저 id와 나머지로 나눈다. 표기가 조금 달라도 읽는다.
-pub fn user_line(line: &str) -> Option<(u32, &str)> {
-    // 로마에 따라 앞에 표시가 붙기도 해서 줄 어디에 있든 찾는다.
-    let line = line.trim();
-    let rest = &line[line.find("User ")? + "User ".len()..];
-    let rest = rest.trim_start();
-    let end = rest.find(|c: char| !c.is_ascii_digit())?;
-    let id = rest[..end].parse::<u32>().ok()?;
-    let tail = rest[end..].trim_start().strip_prefix(':')?;
-    Some((id, tail))
-}
-
-/// 덤프에 나온 유저 id 전부. 어느 프로필을 봐야 하는지 진단할 때 쓴다.
-pub fn dump_user_ids(dump: &str) -> BTreeSet<u32> {
-    dump.lines()
-        .filter_map(|line| user_line(line.trim()).map(|(id, _)| id))
-        .collect()
-}
-
-/// `dumpsys package` 덤프에서 한 유저의 서스펜드된 패키지만 읽는다.
-///
-/// 기기에는 보안 폴더 같은 다른 프로필이 함께 있고 그 프로필에도 `User N:` 줄이
-/// 있으므로, 덤프에서 유저 id를 추측하지 않고 호출자가 자기 유저를 넘긴다.
-pub fn parse_dump(dump: &str, user: u32) -> BTreeSet<String> {
-    let mut current: Option<String> = None;
-    let mut suspended = BTreeSet::new();
-    for raw in dump.lines() {
-        let line = raw.trim();
-        if let Some(rest) = line.strip_prefix("Package [") {
-            current = rest.split(']').next().map(str::to_string);
-            continue;
-        }
-        let Some((id, tail)) = user_line(line) else {
-            continue;
-        };
-        if !tail.contains("suspended=") || id != user {
-            continue;
-        }
-        if tail.contains("suspended=true")
-            && let Some(name) = &current
-        {
-            suspended.insert(name.clone());
-        }
-    }
-    suspended
-}
-
-/// 이 유저에 설치된 패키지. 덤프에는 지웠지만 흔적이 남은 패키지도 실리므로
-/// "Package [" 목록이 아니라 유저 상태 줄로 판단한다. 그 줄이 installed= 필드를
-/// 싣지 않는 빌드도 있어서, 명시적으로 installed=false일 때만 제외한다 — 모르면
-/// 설치된 것으로 본다. 잠금은 시도해서 거부되면 로그에 남지만, 빠뜨리면 조용히 풀린다.
-pub fn installed_in_dump(dump: &str, user: u32) -> BTreeSet<String> {
-    let mut current: Option<String> = None;
-    let mut installed = BTreeSet::new();
-    for raw in dump.lines() {
-        let line = raw.trim();
-        if let Some(rest) = line.strip_prefix("Package [") {
-            current = rest.split(']').next().map(str::to_string);
-            continue;
-        }
-        let Some((id, tail)) = user_line(line) else {
-            continue;
-        };
-        if id != user {
-            continue;
-        }
-        if let Some(name) = &current
-            && !tail.contains("installed=false")
-        {
-            installed.insert(name.clone());
-        }
-    }
-    installed
-}
-
-/// `dumpsys package` 덤프에서 한 유저의 한 패키지 (enabled, suspended). 덤프에 없으면 None(모름).
-/// enabled: 0 기본, 1 사용, 2 사용 안 함, 3 사용자가 끔(disable-user), 4 미사용 전까지 끔.
-pub fn store_state(dump: &str, user: u32, package: &str) -> Option<(i32, bool)> {
-    let mut current: Option<&str> = None;
-    for raw in dump.lines() {
-        let line = raw.trim();
-        if let Some(rest) = line.strip_prefix("Package [") {
-            current = rest.split(']').next();
-            continue;
-        }
-        if current != Some(package) {
-            continue;
-        }
-        let Some((id, tail)) = user_line(line) else {
-            continue;
-        };
-        if id != user {
-            continue;
-        }
-        let fields = tail.split_whitespace();
-        let enabled = fields
-            .clone()
-            .find_map(|field| field.strip_prefix("enabled="))
-            .and_then(|value| value.parse::<i32>().ok());
-        let suspended = tail.contains("suspended=true");
-        if let Some(enabled) = enabled {
-            return Some((enabled, suspended));
-        }
-    }
-    None
-}
-
 /// (서스펜드할 목록, 되돌릴 목록). 자기 자신과 셸에 넣을 수 없는 이름은 뺀다.
 /// 스토어는 여기 넣지 않는다 — 서스펜드가 거부되고, 켜고 끄는 일은 disable-user가 맡는다.
 pub fn plan(
@@ -147,99 +40,16 @@ pub fn plan(
     (suspend, unsuspend)
 }
 
+/// 기기에 설치된 것만 남긴다. 목록에 있지만 지금은 없는 앱은 카탈로그에 그대로
+/// 두고, 나중에 설치되면 그때 잠근다. 없는 패키지를 한 번에 넘기면 패키지
+/// 관리자가 IllegalArgumentException으로 명령 전체를 거절한다.
+pub fn retain_installed(names: &mut Vec<String>, installed: &BTreeSet<String>) {
+    names.retain(|name| installed.contains(name));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const DUMP: &str = r#"
-Database versions:
-  Packages:
-    Package [com.example.locked] (1a2b3c):
-      userId=10123
-      pkg=Package{abc com.example.locked}
-      User 0: ceDataInode=0 installed=true hidden=false suspended=true stopped=false notLaunched=false enabled=0
-      User 151: ceDataInode=0 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
-    Package [com.example.free] (4d5e6f):
-      userId=10124
-      User 0: ceDataInode=0 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
-    Package [com.example.profile] (99aa88):
-      userId=10126
-      User 0: ceDataInode=0 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
-      User 151: ceDataInode=0 installed=true hidden=false suspended=true stopped=false notLaunched=false enabled=0
-    Package [dev.rycont.outerlock] (778899):
-      userId=10125
-      User 0: ceDataInode=0 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
-"#;
-
-    #[test]
-    fn only_the_asked_users_suspended_packages_are_named() {
-        assert_eq!(
-            parse_dump(DUMP, 0).into_iter().collect::<Vec<_>>(),
-            vec!["com.example.locked".to_string()]
-        );
-        // 보안 폴더 같은 다른 프로필의 서스펜드는 이 기기의 잠금이 아니다.
-        assert_eq!(
-            parse_dump(DUMP, 151).into_iter().collect::<Vec<_>>(),
-            vec!["com.example.profile".to_string()]
-        );
-    }
-
-    #[test]
-    fn the_user_line_is_read_however_the_spacing_sits() {
-        assert_eq!(user_line("User 0: ceDataInode=0"), Some((0, " ceDataInode=0")));
-        assert_eq!(user_line("User  151 : x"), Some((151, " x")));
-        assert_eq!(user_line("User 0"), None);
-        assert_eq!(user_line("userId=10123"), None);
-    }
-
-    #[test]
-    fn a_profile_line_is_found_wherever_it_sits() {
-        assert_eq!(user_line("* User 0: enabled=0"), Some((0, " enabled=0")));
-        assert_eq!(user_line("x User 12 : y"), Some((12, " y")));
-        assert_eq!(user_line("Package [com.example] (aa):"), None);
-    }
-
-    #[test]
-    fn the_user_ids_in_a_dump_are_listed_for_diagnosis() {
-        assert_eq!(
-            dump_user_ids(DUMP).into_iter().collect::<Vec<_>>(),
-            vec![0, 151]
-        );
-    }
-
-    #[test]
-    fn a_suspended_line_without_the_equal_sign_still_parses_the_user() {
-        let dump = "    Package [com.example.one] (aa):\n      User 0: installed=true suspended=true\n";
-        assert_eq!(
-            parse_dump(dump, 0).into_iter().collect::<Vec<_>>(),
-            vec!["com.example.one".to_string()]
-        );
-    }
-
-    #[test]
-    fn a_dump_without_package_blocks_names_nothing() {
-        assert!(parse_dump("Database versions:\n  Packages:\n", 0).is_empty());
-    }
-
-    #[test]
-    fn the_store_never_joins_the_suspend_batch_and_is_read_from_the_dump() {
-        let desired: BTreeSet<String> = [PLAY_STORE, "com.example.locked"]
-            .into_iter()
-            .map(str::to_string)
-            .collect();
-        let (suspend, unsuspend) = plan(&desired, &BTreeSet::new(), None);
-        assert_eq!(suspend, vec!["com.example.locked".to_string()]);
-        assert!(unsuspend.is_empty());
-        // 덤프에 스토어가 서스펜드로 적혀 있어도 되돌릴 목록에 넣지 않는다.
-        let suspended: BTreeSet<String> = [PLAY_STORE.to_string()].into_iter().collect();
-        assert!(plan(&BTreeSet::new(), &suspended, None).1.is_empty());
-        let dump = "    Package [com.android.vending] (aa):\n      User 0: installed=true suspended=false enabled=3\n";
-        assert_eq!(store_state(dump, 0, PLAY_STORE), Some((3, false)));
-        assert_eq!(store_state(dump, 151, PLAY_STORE), None);
-        assert_eq!(store_state(DUMP, 0, PLAY_STORE), None);
-        let suspended = "    Package [com.android.vending] (aa):\n      User 0: installed=true suspended=true enabled=1\n";
-        assert_eq!(store_state(suspended, 0, PLAY_STORE), Some((1, true)));
-    }
 
     #[test]
     fn the_plan_suspends_the_list_and_restores_only_what_is_left_over() {
@@ -276,14 +86,25 @@ Database versions:
     }
 
     #[test]
-    fn a_leftover_package_is_not_installed() {
-        let dump = "Package [com.a]\n  User 0: installed=true hidden=false suspended=true\nPackage [com.gone]\n  User 0: installed=false hidden=false suspended=false\n";
-        let installed = installed_in_dump(dump, 0);
-        assert!(installed.contains("com.a"));
-        assert!(!installed.contains("com.gone"));
-        // 다른 프로필의 상태 줄은 이 프로필의 판단에 쓰지 않는다.
-        let other = "Package [com.b]\n  User 0: installed=false\n  User 151: installed=true\n";
-        assert!(installed_in_dump(other, 0).is_empty());
-        assert!(installed_in_dump(other, 151).contains("com.b"));
+    fn a_package_the_phone_does_not_have_is_left_out_and_stays_in_the_catalog() {
+        let desired: BTreeSet<String> = [
+            "com.example.installed",
+            "com.miraeasset.trade",
+            "com.navercorp.navershopping",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        let current: BTreeSet<String> = BTreeSet::new();
+        let installed: BTreeSet<String> =
+            ["com.example.installed".to_string()].into_iter().collect();
+        let (mut suspend, mut unsuspend) = plan(&desired, &current, None);
+        assert_eq!(suspend.len(), 3);
+        retain_installed(&mut suspend, &installed);
+        retain_installed(&mut unsuspend, &installed);
+        assert_eq!(suspend, vec!["com.example.installed".to_string()]);
+        assert!(unsuspend.is_empty());
+        // 목록 자체는 그대로다: 나중에 설치되면 다음 apply가 잠근다.
+        assert!(desired.contains("com.miraeasset.trade"));
     }
 }
