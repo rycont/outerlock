@@ -48,11 +48,15 @@ sha256 = __import__("hashlib").sha256(apk_path.read_bytes()).hexdigest()
 cf("put", key, "--file", str(apk_path), "--content-type", "application/vnd.android.package-archive")
 print(f"uploaded {key} ({size} bytes, sha256 {sha256})")
 
-try:
-    raw = cf("get", "latest.json", "--text").decode("utf-8")
-    manifest = json.loads(raw) if raw.strip() else {}
-except Exception:
+# Establish absence through an authenticated listing: an authorization or
+# network error on the object read must not look like "no manifest yet", or the
+# android publish would rewrite latest.json and drop the desktop and zen slots.
+listed = json.loads(cf("list", "--prefix", "latest.json", "--per-page", "2") or "[]")
+if listed == []:
     manifest = {}
+else:
+    raw = cf("get", "latest.json", "--text").decode("utf-8")
+    manifest = json.loads(raw)
 if not isinstance(manifest, dict):
     raise RuntimeError("latest.json is not an object; deployment stopped")
 
