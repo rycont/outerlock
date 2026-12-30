@@ -80,6 +80,13 @@ After the first successful session the app posts its FCM token to `/device`.
 Until that happens the server has no device to push to, so check `/device` rows
 (or a real lock change) before trusting the push path.
 
+## 7b. The first unlock after the cutover
+
+The migrated database starts with social mode off, so `POST /unlock` answers
+`409 social_mode_off` until the feature is enabled. That is expected: enable it
+with `featureSet` (mail or HTTP), then retry the unlock. Closing the lock is
+never gated.
+
 ## 8. Afterwards
 
 - `GET /releases/manifest` answers with the same shape as before.
