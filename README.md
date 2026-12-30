@@ -4,7 +4,7 @@
 
 ## 해제
 
-해제 경로는 `POST /api/unlock` 하나입니다. 패스키로 로그인한 소유자만 쓸 수 있고, 차감 비율은 서버가 정합니다(사회적 상황 모드 1배, 그 외 2배). 시간은 요청한 만큼 먼저 차감하고 일찍 잠그면 남은 몫을 돌려줍니다. 기기 등록, 영수증, 적용 보고는 없습니다.
+해제 경로는 `POST /unlock` 하나입니다. 패스키로 로그인한 소유자만 쓸 수 있고, `until`(Unix ms)까지 열며 차감률 `rate`(선택, 기본 1/1)는 요청이 정합니다. 서버는 실제로 열려 있던 시간만 원장에 기록하므로, 일찍 닫으면 열지 않은 시간은 청구되지 않습니다. 여는 것은 사회적 상황 모드가 켜져 있을 때만 되고, 여는 비용이 잔액보다 크면 열지 않습니다. 기기 등록과 푸시 토큰만 받고, 기기의 적용 결과나 영수증은 받지 않습니다. 각 기기는 `GET /locked`를 읽어 스스로 집행합니다.
 
 ## 작업 안내
 
@@ -12,30 +12,27 @@
 
 ## 운영 소스
 
-- `workers/main/`: D1 잠금 상태·원장, 패스키, 공개 `/locked`와 SSE `/locked/changes`, 업데이트 매니페스트.
-- `workers/mail/`: 메일 수신과 내부 잠금 서비스 호출.
-- `workers/nextdns/`: NextDNS 잠금 목록 동기화.
-- `app/`: Android와 Linux 데스크톱 Compose 앱. 두 앱의 운영 잠금 경로는 `/locked`와 SSE를 사용합니다.
-- 현재 잠금 정책과 구형 구현의 이력은 [POLICY.md](POLICY.md)를 참고하세요.
+- `server/`: 잠금 상태와 원장, 패스키, 메일 명령, 크론(만료 재잠금, 정오 해제, 하루 10% 차감), NextDNS 동기화, FCM 푸시, 릴리스 매니페스트, MCP. HTTP 엔드포인트는 `server/src/endpoints/`에 하나씩 있고, 테이블 정의는 `server/src/schema.ts`가 유일한 소스입니다.
+- `app/`: Android와 Linux 데스크톱 Compose 앱. 두 앱의 운영 잠금 경로는 `/locked`입니다.
 - `laptop/`: Flatpak과 별도로 연결하는 네트워크·브라우저·CLI 호스트 코드와 테스트.
+- `ci/`: 배포 구성과 클라이언트 빌드를 돕는 스크립트.
+- 현재 잠금 정책은 [POLICY.md](POLICY.md), 컷오버와 배포 순서는 [docs/CUTOVER.md](docs/CUTOVER.md)에 있습니다.
 
-운영 변경은 먼저 검토된 GitHub `main` 커밋으로 남깁니다. 빌드와 배포는 그 커밋에서 만든 별도 작업 트리에서 진행하고 커밋과 배포 버전을 함께 기록합니다. 이 소스 동기화는 기존 운영 배포나 공개 릴리스 파일을 변경하지 않습니다.
+운영 변경은 먼저 검토된 GitHub `main` 커밋으로 남깁니다. 빌드와 배포는 그 커밋에서 만든 별도 작업 트리에서 진행하고 커밋과 배포 버전을 함께 기록합니다.
 
-Worker별 `cloudflare.config.template.ts`를 참고해 로컬 `cloudflare.config.ts`를 작성합니다. 비밀값, 운영 리소스 ID, 메일 발신 허용 목록은 Git에 넣지 않습니다. 구성과 의존성 설치 뒤 디렉터리별로 `npm run build`를 실행합니다. `workers/main`의 `npm test`는 먼저 로컬 빌드 출력이 있어야 합니다. `workers/mail`의 `ALLOWED_FROM`, `MAIL_COMMAND_TO`, `MAIL_REPLY_FROM`은 배포 환경에 설정합니다. 수신·발신 주소가 없거나 올바르지 않으면 메일 Worker는 명령을 실행하거나 응답을 보내지 않습니다. 실제 배포 전에는 대상 Worker·구성·소스 커밋을 확인합니다.
+서버 배포는 `server/scripts/deploy.sh`(`npm run deploy`) 하나입니다. `server/cloudflare.config.template.ts`를 바탕으로 `ci/worker-production-config.py`가 배포 환경에서 `cloudflare.config.ts`를 만들고, 마이그레이션을 적용한 뒤 워커를 배포합니다. 비밀값과 운영 리소스 ID, 메일 발신 허용 목록은 Git에 넣지 않습니다. 배포 토큰에는 Workers Scripts:Edit과 D1:Edit이 필요합니다.
 
 ## app
 - 빌드: `cd app && ./build.sh` (JBR 21 필요). 서명 키스토어는 git에 없다: `app/outerlock.keystore`에 따로 두고 `OUTERLOCK_ANDROID_SIGNING_PASSWORD`를 빌드 환경에서 설정한다.
 - 데스크톱: 네이티브 앱은 `:shared:run`, Flatpak은 [빌드 및 호스트 연결](flatpak/README.md)을 참고하세요. 네이티브 앱은 내장 네트워크 훅용 규칙을 발행합니다. Flatpak은 별도 systemd 폴러 없이 규칙을 발행하며, 호스트 차단 도구를 자동으로 설치하지 않습니다.
 
-## 메일 해제
+## 메일
 
-`unlock`에 절대 종료 시각 `until`(Unix ms), 엔티티 그룹 `groups`, 차감률 `rate`를 전달합니다. `groups`를 생략하면 전체(`["*"]`), `rate`를 생략하면 일반 개방은 1이고, 명시적인 `rate: 0`은 차감하지 않습니다. 기존 Play Store 전용 무료 정책은 유지합니다. 예전 `unlock` 메일의 `expectedRevision`도 그대로 처리하지만 새 요청에는 필수가 아닙니다.
+메일은 같은 Worker의 email 핸들러가 처리하고, 본문의 JSON이 HTTP와 같은 이름의 절차를 부릅니다. 예: `{"command":"unlockSet","until":1767225600000}`, `{"command":"locked"}`, `{"command":"balanceAppend","deltaSeconds":600,"reason":"mission"}`. 없는 이름을 보내면 답장이 가능한 절차 목록을 알려줍니다.
 
-기존 `set-access` 메일은 전환 호환용입니다. `set-access`의 빈 그룹 잠금은 부분 개방도 닫을 수 있지만 일반 `lock`은 전체 개방만 닫으므로, 이 차이를 보존하는 경로가 준비되기 전에는 호환 명령을 제거하지 않습니다.
+절차 이름은 `server/src/endpoints/`의 파일 이름 그대로입니다: `locked`, `unlock`, `unlockSet`, `featureState`, `featureSet`, `featureClear`, `balanceView`, `balanceAppend`, `device`, `deviceRemove`. `unlockSet`은 HTTP의 `POST /unlock`과 같은 검사를 하므로 사회적 상황 모드와 잔액 조건이 똑같이 적용됩니다.
 
-## 메일 적립
-
-`credit`에 양의 정수 초 `seconds`, 사유 `reason`, 적립 건의 고유 ID `operationId`를 전달합니다. 같은 적립을 재확인할 때는 동일한 ID와 내용을 사용합니다. 이미 적립한 ID에는 같은 내용이라도 다시 적립하지 않으며, 다른 내용을 보내면 거부합니다. 메일은 기존 허용 발신자와 수신자 검증을 통과해야 하며, 이 명령은 잠금 상태를 바꾸지 않습니다.
+메일은 `ALLOWED_FROM` 발신자가 `MAIL_COMMAND_TO` 주소로 보낸 것만 처리하고, Cloudflare가 붙인 Authentication-Results가 `dmarc=pass`이며 Date가 5분 이내일 때만 절차를 실행합니다. 조건이 맞지 않으면 아무 것도 하지 않습니다.
 
 ## Desktop installation
 
