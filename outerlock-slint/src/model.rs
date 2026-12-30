@@ -283,6 +283,13 @@ pub fn now_ms() -> Option<u64> {
 mod tests {
     use super::*;
     #[test]
+    fn only_a_doubled_rate_counts_as_emergency() {
+        assert!(!Rate::NORMAL.is_emergency());
+        assert!(Rate::EMERGENCY.is_emergency());
+        assert!(!Rate { num: 3, den: 2 }.is_emergency());
+        assert!(Rate { num: 4, den: 2 }.is_emergency());
+    }
+    #[test]
     fn open_policy_uses_only_live_authorized_projection() {
         let policy = |input: &str| {
             serde_json::from_str::<OpenPolicy>(input)
