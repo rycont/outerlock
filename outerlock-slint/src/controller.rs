@@ -651,7 +651,7 @@ mod startup_tests {
                 }
                 let path = line.split_whitespace().nth(1).unwrap_or_default().to_owned();
                 let reply = match path.as_str() {
-                    "/bank/summary" => ("200 OK", r#"{"balance_seconds":1500}"#.to_owned()),
+                    "/balance" => ("200 OK", r#"{"balanceSeconds":1500}"#.to_owned()),
                     "/feature-state/social-mode" => {
                         std::thread::sleep(social_delay);
                         ("200 OK", r#"{"name":"social-mode","enabled":true}"#.to_owned())

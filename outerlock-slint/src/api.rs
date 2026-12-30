@@ -97,6 +97,7 @@ pub struct UnlockReply {
 }
 #[derive(Deserialize)]
 struct Bank {
+    #[serde(rename = "balanceSeconds")]
     balance_seconds: i64,
 }
 #[cfg(target_os = "android")]
@@ -436,7 +437,7 @@ impl Api {
         AccessToken::from_session(saved, now_ms().ok_or(Error::Store)?)
     }
     pub fn balance(&self, token: &AccessToken) -> Result<i64, Error> {
-        Ok(self.get::<Bank>("/bank/summary", token)?.balance_seconds)
+        Ok(self.get::<Bank>("/balance", token)?.balance_seconds)
     }
     pub fn unlock(
         &self,
