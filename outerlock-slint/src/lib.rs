@@ -1,18 +1,13 @@
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_os = "android")]
-mod android_rish;
-#[cfg(target_os = "android")]
-pub mod shell_service;
-mod alog;
+pub use android::shizuku::service as shell_service;
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 mod lock_plan;
 mod api;
 mod controller;
 #[cfg(not(target_os = "android"))]
-mod desktop_auth;
-#[cfg(not(target_os = "android"))]
-mod host_policy;
+mod desktop;
 mod model;
 mod passkey;
 mod platform;
@@ -223,7 +218,7 @@ pub fn desktop_main() -> Result<(), Box<dyn std::error::Error>> {
         let url = url
             .into_string()
             .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
-        return desktop_auth::deliver(&url)
+        return desktop::auth::deliver(&url)
             .map_err(|_| std::io::Error::other("No active Outerlock sign-in request").into());
     }
     window(Arc::new(platform::desktop::Desktop::default()))?;

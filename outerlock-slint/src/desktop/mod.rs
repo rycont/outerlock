@@ -1,0 +1,3 @@
+//! 데스크톱(리눅스·Flatpak) 플랫폼 코드. `target_os != "android"`에서만 컴파일된다.
+pub mod auth;
+pub mod network;

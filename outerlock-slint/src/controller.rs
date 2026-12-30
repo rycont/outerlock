@@ -503,7 +503,7 @@ fn load_saved_session(platform: &dyn Platform) -> Result<Option<AccessToken>, Er
 #[cfg(target_os = "android")]
 pub fn phone_background(platform: &dyn Platform, work: i32) -> Result<(), Error> {
     let paired = platform.owner_paired();
-    crate::alog!("background: work={work} paired={paired}");
+    crate::android::alog!("background: work={work} paired={paired}");
     if !paired {
         return Ok(());
     }
@@ -539,13 +539,13 @@ fn phone_reconcile(api: &Api, platform: &dyn Platform, notify: bool) -> Result<b
     let policy = match api.lock_state() {
         Ok(policy) => policy,
         Err(error) => {
-            crate::alog!("reconcile: lock state failed: {error:?}");
+            crate::android::alog!("reconcile: lock state failed: {error:?}");
             return Err(Error::Store);
         }
     };
-    crate::alog!("reconcile: locked={} packages={}", policy.locked, policy.packages.len());
+    crate::android::alog!("reconcile: locked={} packages={}", policy.locked, policy.packages.len());
     let outcome = platform.reconcile_phone(&policy);
-    crate::alog!(
+    crate::android::alog!(
         "reconcile: apply -> {}",
         match &outcome {
             Ok(()) => "applied and confirmed".to_string(),

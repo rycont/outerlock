@@ -139,12 +139,12 @@ impl Platform for Phone {
         });
     }
     fn apply_phone_policy(&self, packages: &BTreeSet<String>) -> Result<Option<&'static str>, String> {
-        crate::alog!("apply: {} packages wanted", packages.len());
+        crate::android::alog!("apply: {} packages wanted", packages.len());
         // 셸 서비스가 붙어 있으면 IPackageManager로 직접 맞춘다. 붙지 않았거나 실패하면
         // 아래 rish 경로가 그대로 맡는다(그 경로가 없어지기 전까지는 항상 남는 폴백).
         match self.apply_via_service(packages) {
             Some(applied) => {
-                crate::alog!(
+                crate::android::alog!(
                     "apply: service path -> {}",
                     match &applied {
                         Ok(None) => "applied and confirmed".to_string(),
@@ -154,15 +154,15 @@ impl Platform for Phone {
                 );
                 return applied;
             }
-            None => crate::alog!("apply: service path unavailable, using rish"),
+            None => crate::android::alog!("apply: service path unavailable, using rish"),
         }
         let dex = self
             .text("rishDexPath")
-            .map_err(|_| crate::android_rish::DEX_UNAVAILABLE.to_string())?;
-        let result = crate::android_rish::apply(&dex, packages);
+            .map_err(|_| crate::android::shizuku::rish::DEX_UNAVAILABLE.to_string())?;
+        let result = crate::android::shizuku::rish::apply(&dex, packages);
         // A path that only says "I ran" is not an apply. The rish path re-reads the
         // device and reports what it found, and so does this line.
-        crate::alog!(
+        crate::android::alog!(
             "apply: rish path -> {}",
             match &result {
                 Ok(None) => "applied and confirmed".to_string(),
@@ -284,7 +284,7 @@ pub extern "system" fn Java_dev_rycont_outerlock_OuterlockJobs_runNative(
         let phone = Phone::from_java(&mut env, &services)?;
         crate::controller::phone_background(&phone, work)
     }));
-    crate::alog!("work {} -> {:?}", work, result.as_ref().map(|r| r.is_ok()));
+    crate::android::alog!("work {} -> {:?}", work, result.as_ref().map(|r| r.is_ok()));
     if matches!(result, Ok(Ok(()))) {
         JNI_TRUE
     } else {
@@ -320,7 +320,7 @@ impl Phone {
         &self,
         packages: &BTreeSet<String>,
     ) -> Option<Result<Option<&'static str>, String>> {
-        use crate::shell_service::{self, Request};
+        use crate::android::shizuku::service::{self, Request};
         let desired: Vec<String> = packages.iter().cloned().collect();
         let mut asked = desired.clone();
         if !asked.iter().any(|name| name == crate::lock_plan::PLAY_STORE) {
@@ -349,7 +349,7 @@ impl Phone {
             crate::lock_plan::plan(packages, &suspended, own.as_deref());
         suspend.retain(|name| installed.contains(name));
         unsuspend.retain(|name| installed.contains(name));
-        crate::alog!(
+        crate::android::alog!(
             "apply: service state asked={} installed={} suspended={}",
             state.packages.len(),
             installed.len(),
@@ -359,14 +359,14 @@ impl Phone {
         if !suspend.is_empty() {
             let reply = self.service_reply(&Request::Suspend { packages: suspend.clone() })?;
             if !reply.ok {
-                return Some(Err(reply.error.unwrap_or_else(|| crate::android_rish::APPLY_FAILED.into())));
+                return Some(Err(reply.error.unwrap_or_else(|| crate::android::shizuku::rish::APPLY_FAILED.into())));
             }
             failed.extend(reply.refused);
         }
         if !unsuspend.is_empty() {
             let reply = self.service_reply(&Request::Unsuspend { packages: unsuspend.clone() })?;
             if !reply.ok {
-                return Some(Err(reply.error.unwrap_or_else(|| crate::android_rish::APPLY_FAILED.into())));
+                return Some(Err(reply.error.unwrap_or_else(|| crate::android::shizuku::rish::APPLY_FAILED.into())));
             }
             failed.extend(reply.refused);
         }
@@ -407,7 +407,7 @@ impl Phone {
                     }
                 }
                 if store_failed {
-                    return Some(Ok(Some(crate::android_rish::STORE_FAILED)));
+                    return Some(Ok(Some(crate::android::shizuku::rish::STORE_FAILED)));
                 }
             }
         }
@@ -425,25 +425,25 @@ impl Phone {
                 || suspend.iter().any(|name| !now_suspended.contains(name))
                 || unsuspend.iter().any(|name| now_suspended.contains(name));
             if wrong {
-                return Some(Err(crate::android_rish::APPLY_FAILED.to_string()));
+                return Some(Err(crate::android::shizuku::rish::APPLY_FAILED.to_string()));
             }
         }
         if !failed.is_empty() {
-            return Some(Err(crate::android_rish::APPLY_FAILED.to_string()));
+            return Some(Err(crate::android::shizuku::rish::APPLY_FAILED.to_string()));
         }
         let _ = shell_service::own_package;
         Some(Ok(None))
     }
 
-    fn service_reply(&self, request: &crate::shell_service::Request) -> Option<crate::shell_service::Reply> {
+    fn service_reply(&self, request: &crate::android::shizuku::service::Request) -> Option<crate::android::shizuku::service::Reply> {
         self.call(|env, _| {
-            crate::shell_service::call(env, request)
+            crate::android::shizuku::service::call(env, request)
                 .map_err(|_| jni::errors::Error::JniCall(jni::errors::JniError::Unknown))
         })
         .ok()
     }
 
     fn service_own_package(&self) -> Option<String> {
-        self.call(|env, _| Ok(crate::shell_service::own_package(env))).ok().flatten()
+        self.call(|env, _| Ok(crate::android::shizuku::service::own_package(env))).ok().flatten()
     }
 }

@@ -228,7 +228,7 @@ pub mod desktop {
             }
             let cancelled = Arc::new(AtomicBool::new(false));
             let browser_url = attempt.browser_url()?;
-            let listener = crate::desktop_auth::listen(attempt, commands, cancelled.clone())?;
+            let listener = crate::desktop::auth::listen(attempt, commands, cancelled.clone())?;
             let opened = match tool("xdg-open") {
                 Some(opener) => Command::new(opener)
                     .arg(browser_url)
@@ -275,7 +275,7 @@ pub mod desktop {
             }
         }
         fn publish_host_policy(&self, state: &crate::model::LockState) -> Result<(), Error> {
-            crate::host_policy::publish(state).map_err(|_| Error::Store)
+            crate::desktop::network::publish(state).map_err(|_| Error::Store)
         }
         /// 잠금 변경을 서버가 밀어 준다. 끊기면 잠시 쉬었다 다시 붙는다.
         fn watch_lock_changes(&self, commands: Sender<AppCommand>) {

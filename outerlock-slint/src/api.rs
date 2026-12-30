@@ -244,6 +244,9 @@ impl Api {
         self.get("/unlock", token)
     }
     /// 이 기기를 푸시 대상으로 등록한다. 서버는 같은 토큰을 한 행으로 합친다.
+    ///
+    /// 아직 호출자가 없다: FCM 토큰을 받아 오는 경로가 다음 커밋에서 붙는다.
+    #[allow(dead_code)]
     pub fn register_device(&self, token: &AccessToken, fcm_token: &str) -> Result<String, Error> {
         self.register_device_at(&format!("{}/device", self.1), token, fcm_token)
     }

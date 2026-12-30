@@ -25,5 +25,5 @@ pub fn note(args: std::fmt::Arguments<'_>) {
 /// `alog!("apply: {} packages", n)` — see [`note`].
 #[macro_export]
 macro_rules! alog {
-    ($($arg:tt)*) => { $crate::alog::note(format_args!($($arg)*)) };
+    ($($arg:tt)*) => { $crate::android::alog::note(format_args!($($arg)*)) };
 }
