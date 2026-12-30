@@ -76,16 +76,3 @@ export async function disarmSocial(
     }
     return result(mode?.enabled || owned ? 'applied' : 'unchanged')
 }
-export async function handleSocialOff(req, { run }) {
-    const out = (body, status = 200, headers = {}) =>
-        Response.json(body, {
-            status,
-            headers: { 'cache-control': 'no-store', ...headers },
-        })
-    if (req.method !== 'POST')
-        return out({ error: 'method_not_allowed' }, 405, { allow: 'POST' })
-    const outcome = await run()
-    return ['applied', 'unchanged'].includes(outcome.result)
-        ? out(outcome)
-        : out({ error: 'unavailable' }, 503)
-}

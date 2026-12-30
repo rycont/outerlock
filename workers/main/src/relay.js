@@ -32,7 +32,6 @@ import {
     readPolicy,
 } from '../d1-authority/authority.mjs'
 import { closeLock } from './lock-actions.js'
-import { inspectCourseworkWindow } from './recovery-window.mjs'
 import {
     observeFcmPolicy,
     readPushState,
@@ -724,30 +723,6 @@ export class Relay extends DurableObject {
             return { updated: list.updated }
         })
     }
-    async coursework8244409() {
-        if (this.env.AUTHORITY) {
-            const result = await this.env.AUTHORITY.prepare(
-                'SELECT 1 AS credited FROM ledger WHERE evidence LIKE ? OR source_json LIKE ? LIMIT 1',
-            )
-                .bind('%8244409%', '%8244409%')
-                .first()
-            return { result: result ? 'already_credited' : 'review_required' }
-        }
-        const result2 = await inspectCourseworkWindow(this.ctx.storage, {
-            id: '8244409',
-            tokens: ['RYC-175', '14주차 결과보고서'],
-            lastKnownNotSubmittedAt: Date.parse('2026-12-13T15:30:00+09:00'),
-        })
-        return {
-            result:
-                result2.result === 'found'
-                    ? 'already_credited'
-                    : result2.result === 'no_post_submission_credit'
-                      ? result2.result
-                      : 'review_required',
-        }
-    }
-
     async decay(day) {
         if (this.env.AUTHORITY) return this.decayD1(day)
         return await this.ctx.storage.transaction(async (tx) => {

@@ -39,46 +39,10 @@ export async function closeLock(db, ifMatch, now, shadow) {
     return { status: 200, locked: true, changed: outcome.result === 'applied' }
 }
 
-async function hasRequestData(request) {
-    if (!request.body) return false
-    const reader = request.body.getReader()
-    try {
-        for (;;) {
-            const { done, value } = await reader.read()
-            if (done) return false
-            if (value.length) {
-                await reader.cancel()
-                return true
-            }
-        }
-    } finally {
-        reader.releaseLock()
-    }
-}
-
-// The caller has already verified the owner.
-export async function handleLock(req, { read, close }) {
-    const out = (body, status, headers = {}) =>
-        Response.json(body, {
-            status,
-            headers: { 'cache-control': 'no-store', ...headers },
-        })
-    if (!['GET', 'POST'].includes(req.method))
-        return out({ error: 'method_not_allowed' }, 405, { allow: 'GET, POST' })
-    if (req.method === 'GET') {
-        const tag = await read()
-        return tag
-            ? new Response(null, {
-                  status: 204,
-                  headers: { etag: tag, 'cache-control': 'no-store' },
-              })
-            : out({ error: 'unavailable' }, 503)
-    }
-    if (await hasRequestData(req)) return out({ error: 'invalid_request' }, 400)
-    const ifMatch = req.headers.get('if-match')
-    if (!ifMatch) return out({ error: 'precondition_required' }, 428)
-    if (!/^"[0-9a-f]{64}"$/.test(ifMatch))
-        return out({ error: 'invalid_precondition' }, 400)
-    const { status, ...body } = await close(ifMatch)
-    return out(body, status)
+// 마지막 잠금 쓰기의 측정값(구간별 ms, 호출 수, 실패 여부). 잠금 상태와 별개의 KV 키이며
+// 원인 판정이 아니라 측정 기록이다. 단일 KV 키 덮어쓰기이고 waitUntil로 비동기 기록하므로
+// "요청 순서상 마지막"이 아니라 "기록이 마지막으로 끝난 것"이 남는다(최선 노력).
+// 실패 기록에는 임의 예외 문구를 남기지 않는다: 단계(stage)와 HTTP 상태만.
+export async function recordLastSet(env, record) {
+    await env.LOCK.put('last_set', JSON.stringify(record))
 }
