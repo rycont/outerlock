@@ -29,13 +29,21 @@ pub trait Platform: Send + Sync + 'static {
     fn publish_host_policy(&self, _: &crate::model::LockState) -> Result<(), Error> {
         Ok(())
     }
-    fn reconcile_phone(&self, state: &crate::model::LockState) -> Result<(), String> {
-        self.apply_phone_policy(&state.packages).map(|_| ())
+    fn reconcile_phone(
+        &self,
+        state: &crate::model::LockState,
+        open: &BTreeSet<String>,
+    ) -> Result<(), String> {
+        self.apply_phone_policy(&state.packages, open).map(|_| ())
     }
     fn owner_paired(&self) -> bool {
         false
     }
-    fn apply_phone_policy(&self, _: &BTreeSet<String>) -> Result<Option<&'static str>, String> {
+    fn apply_phone_policy(
+        &self,
+        _: &BTreeSet<String>,
+        _: &BTreeSet<String>,
+    ) -> Result<Option<&'static str>, String> {
         Err(UNAVAILABLE.to_string())
     }
     fn register_home(&self, _: &str) -> Result<(), Error> {

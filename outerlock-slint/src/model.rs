@@ -57,6 +57,16 @@ pub struct DisplayTarget {
     pub(crate) name: String,
 }
 
+impl OpenPolicy {
+    /// The Android packages the open window covers, as the server named them.
+    pub fn android_targets(&self) -> impl Iterator<Item = &str> {
+        self.targets
+            .iter()
+            .filter(|target| matches!(target.kind, Kind::Android))
+            .map(|target| target.name.as_str())
+    }
+}
+
 impl Kind {
     fn applies_to(self, phone: bool) -> bool {
         match self {

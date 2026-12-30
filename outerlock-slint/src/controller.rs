@@ -76,6 +76,9 @@ struct Controller {
     push_pending: bool,
     rate: crate::model::Rate,
     auth_missing: bool,
+    /// What the open window covers, as the server last named it. The apply needs
+    /// it to release what the previous lock put down.
+    open_packages: std::collections::BTreeSet<String>,
 }
 
 pub fn run(
@@ -104,6 +107,7 @@ fn run_with_api(
             push_pending: false,
             rate: crate::model::Rate::EMERGENCY,
             auth_missing: false,
+            open_packages: std::collections::BTreeSet::new(),
         };
         // A saved session decides the first screen. This reads local storage only:
         // the window opens signed in instead of showing the sign-in card while the
@@ -403,6 +407,7 @@ impl Controller {
             self.view.open_until.clear();
             self.view.open_active = false;
             self.view.open_targets.clear();
+            self.open_packages = view.open.android_targets().map(str::to_string).collect();
             self.rate = view.rate;
             self.view.emergency = view.rate.is_emergency();
             if let Some((until, remaining, labels)) = view.open.active(self.platform.is_phone(), |p| {
@@ -453,7 +458,10 @@ impl Controller {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if self.platform.is_phone() {
-            if let Err(reason) = self.platform.reconcile_phone(&state) {
+            if let Err(reason) = self
+                .platform
+                .reconcile_phone(&state, &self.open_packages)
+            {
                 self.view.status = format!("{} · {}", APPLY_ERROR, reason);
                 self.view.shizuku_problem = reason.clone();
                 return;
@@ -552,7 +560,7 @@ fn phone_reconcile(api: &Api, platform: &dyn Platform, notify: bool) -> Result<b
         }
     };
     crate::alog!("reconcile: locked={} packages={}", policy.locked, policy.packages.len());
-    let outcome = platform.reconcile_phone(&policy);
+    let outcome = platform.reconcile_phone(&policy, &std::collections::BTreeSet::new());
     crate::alog!(
         "reconcile: apply -> {}",
         match &outcome {

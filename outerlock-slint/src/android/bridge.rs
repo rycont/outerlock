@@ -15,10 +15,6 @@ use std::{
     sync::{Arc, Mutex, OnceLock, mpsc::Sender},
 };
 
-/// The packages this process last saw suspended, for a device that will not
-/// list its own packages.
-static LAST_SUSPENDED: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
-
 /// The app's own class loader, kept once so a native thread can reach app
 /// classes by name.
 static APP_LOADER: OnceLock<GlobalRef> = OnceLock::new();
@@ -164,11 +160,15 @@ impl Platform for Phone {
                 .map(|_| ())
         });
     }
-    fn apply_phone_policy(&self, packages: &BTreeSet<String>) -> Result<Option<&'static str>, String> {
+    fn apply_phone_policy(
+        &self,
+        packages: &BTreeSet<String>,
+        open: &BTreeSet<String>,
+    ) -> Result<Option<&'static str>, String> {
         crate::alog!("apply: {} packages wanted", packages.len());
         // The Shizuku service is the only way to apply. Without it nothing is
         // suspended, and the screen says so instead of pretending.
-        let applied = self.apply_via_service(packages);
+        let applied = self.apply_via_service(packages, open);
         crate::alog!(
             "apply: service path -> {}",
             match &applied {
@@ -179,10 +179,14 @@ impl Platform for Phone {
         );
         applied
     }
-    fn reconcile_phone(&self, state: &LockState) -> Result<(), String> {
+    fn reconcile_phone(
+        &self,
+        state: &LockState,
+        open: &BTreeSet<String>,
+    ) -> Result<(), String> {
         // 집행은 Rust가 직접 하고, 알람·알림은 이 경로에 없다. 알림은 푸시를 받은
         // 작업이 서버 응답으로 만들고, 기기 상태를 다시 읽어 확인하는 것도 여기다.
-        let store = self.apply_phone_policy(&state.packages)?;
+        let store = self.apply_phone_policy(&state.packages, open)?;
         store.map_or(Ok(()), |reason| Err(reason.to_string()))
     }
     fn register_home(&self, id: &str) -> Result<(), Error> {
@@ -326,28 +330,13 @@ impl Phone {
     fn apply_via_service(
         &self,
         packages: &BTreeSet<String>,
+        open: &BTreeSet<String>,
     ) -> Result<Option<&'static str>, String> {
         use crate::android::shizuku::service::Request;
-        // Every managed package is asked about, not just the wanted ones: a full
-        // unlock has an empty wanted set, and the packages still suspended from
-        // the last lock have to be found and released. When the device will not
-        // list what it has, the packages this process last saw suspended stand in
-        // for them, so the apply still runs.
-        let listed = self.service_reply(&Request::Installed)?;
-        let mut asked: Vec<String> = if listed.ok {
-            listed.installed
-        } else {
-            crate::alog!(
-                "apply: installed list unavailable: {}",
-                listed.error.unwrap_or_default()
-            );
-            let remembered = LAST_SUSPENDED
-                .get_or_init(|| Mutex::new(BTreeSet::new()))
-                .lock()
-                .map(|set| set.clone())
-                .unwrap_or_default();
-            remembered.union(packages).cloned().collect()
-        };
+        // The server's whole catalog is the set that can be down: what must be
+        // locked now plus what the open window covers. Reading those per package
+        // needs no device-wide listing, which some versions do not offer.
+        let mut asked: Vec<String> = packages.union(open).cloned().collect();
         if !asked.iter().any(|name| name == crate::lock_plan::PLAY_STORE) {
             asked.push(crate::lock_plan::PLAY_STORE.to_string());
         }
@@ -372,12 +361,6 @@ impl Phone {
             .filter(|entry| entry.installed && entry.suspended)
             .map(|entry| entry.name.clone())
             .collect();
-        if let Ok(mut remembered) = LAST_SUSPENDED
-            .get_or_init(|| Mutex::new(BTreeSet::new()))
-            .lock()
-        {
-            *remembered = suspended.clone();
-        }
         let (mut suspend, mut unsuspend) =
             crate::lock_plan::plan(packages, &suspended, own.as_deref());
         crate::lock_plan::retain_installed(&mut suspend, &installed);

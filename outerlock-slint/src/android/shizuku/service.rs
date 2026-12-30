@@ -79,6 +79,59 @@ fn clear(env: &mut JNIEnv) {
     }
 }
 
+/// What this device's package-manager proxy actually offers. The apply needs no
+/// device-wide listing any more, but the answer says which calls exist here, so
+/// a version difference is visible in the log instead of a NoSuchMethodError.
+fn log_hidden_api(env: &mut JNIEnv, pm: &JObject) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let names = || -> Option<Vec<String>> {
+            let class = env
+                .call_method(pm, "getClass", "()Ljava/lang/Class;", &[])
+                .and_then(|v| v.l())
+                .ok()?;
+            let methods = env
+                .call_method(
+                    &class,
+                    "getDeclaredMethods",
+                    "()[Ljava/lang/reflect/Method;",
+                    &[],
+                )
+                .and_then(|v| v.l())
+                .ok()?;
+            let methods = jni::objects::JObjectArray::from(methods);
+            let length = env.get_array_length(&methods).ok()?;
+            let mut found = Vec::new();
+            for index in 0..length {
+                let method = env
+                    .get_object_array_element(&methods, index)
+                    .ok()?;
+                let name = env
+                    .call_method(&method, "getName", "()Ljava/lang/String;", &[])
+                    .and_then(|v| v.l())
+                    .ok()?;
+                if name.is_null() {
+                    continue;
+                }
+                let name: String = env.get_string(&JString::from(name)).ok()?.into();
+                if name.contains("InstalledPackages")
+                    || name.contains("Suspend")
+                    || name.contains("EnabledSetting")
+                {
+                    found.push(name);
+                }
+            }
+            found.sort();
+            found.dedup();
+            Some(found)
+        }();
+        match names {
+            Some(found) => crate::alog!("service: proxy methods {}", found.join(",")),
+            None => crate::alog!("service: proxy methods unreadable"),
+        }
+    });
+}
+
 /// 설치된 패키지 이름. 인터페이스 서명은 안드로이드 버전마다 다르고, 없는 서명을
 /// 부르면 NoSuchMethodError로 apply 전체가 죽는다(안드로이드 17에서 그랬다).
 /// 있는 서명을 차례로 시도하고, 하나도 없으면 이름 대신 이유를 돌려준다.
@@ -342,6 +395,7 @@ fn handle(env: &mut JNIEnv, request: Request) -> Result<Reply, String> {
             ..Reply::default()
         }),
         Request::State { packages } => {
+            log_hidden_api(env, &pm);
             let mut states = Vec::with_capacity(packages.len());
             for package in packages {
                 let is_installed = is_installed(env, &pm, &package);
