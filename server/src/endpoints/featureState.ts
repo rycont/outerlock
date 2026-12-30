@@ -2,7 +2,7 @@ import * as valibot from 'valibot'
 import { eq } from 'drizzle-orm'
 import { base, owner } from '../auth.ts'
 import { db } from '../db.ts'
-import { featureState } from '../schema.ts'
+import { featureState as switches } from '../schema.ts'
 import { SOCIAL_MODE } from '../features.ts'
 
 const view = (row: { enabled: number; updatedAt: number } | undefined) => ({
@@ -32,8 +32,8 @@ export const featureState = base
         const store = db(context.env)
         const row = await store
             .select()
-            .from(featureState)
-            .where(eq(featureState.name, SOCIAL_MODE))
+            .from(switches)
+            .where(eq(switches.name, SOCIAL_MODE))
             .get()
         return {
             features: [{ name: SOCIAL_MODE, ...view(row) }],
