@@ -24,7 +24,7 @@ const stub = () => {
 beforeAll(() => {
     const made = d1()
     database = made.database
-    env = { AUTHORITY: made.db, NEXTDNS_API_KEY: 'fixture-key' }
+    env = { DB: made.db, NEXTDNS_API_KEY: 'fixture-key' }
     database.exec(`
 CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL, groups TEXT NOT NULL) STRICT;
 CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
@@ -126,7 +126,7 @@ describe('the NextDNS sync', () => {
 
     it('does nothing without an API key', async () => {
         stub()
-        await sync({ AUTHORITY: env.AUTHORITY })
+        await sync({ DB: env.DB })
         expect(calls).toEqual([])
     })
 })

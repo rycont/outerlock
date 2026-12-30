@@ -10,7 +10,7 @@ CREATE TABLE passkey_credentials (id TEXT PRIMARY KEY, public_key TEXT NOT NULL,
 CREATE TABLE passkey_challenges (challenge TEXT PRIMARY KEY, kind TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE passkey_sessions (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
 `)
-    return { env: { AUTHORITY: made.db } as any, database: made.database }
+    return { env: { DB: made.db } as any, database: made.database }
 }
 
 describe('logout', () => {

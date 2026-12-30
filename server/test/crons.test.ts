@@ -11,7 +11,7 @@ const rows = (sql: string) => database.prepare(sql).all() as any[]
 beforeAll(() => {
     const made = d1()
     database = made.database
-    env = { AUTHORITY: made.db }
+    env = { DB: made.db }
     database.exec(`
 CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL, groups TEXT NOT NULL) STRICT;
 CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,

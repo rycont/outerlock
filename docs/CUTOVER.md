@@ -16,7 +16,7 @@ lock working the whole way and leaves every old row readable.
 
 ## 2. Bindings
 
-The new server reads: `AUTHORITY` (D1), `RELEASES` (R2), `ALLOWED_FROM`,
+The new server reads: `DB` (D1), `RELEASES` (R2), `ALLOWED_FROM`,
 `MAIL_COMMAND_TO`, `NEXTDNS_API_KEY`, `NEXTDNS_DRYRUN`, `FCM_SERVICE_ACCOUNT`,
 `PASSKEY_ORIGIN`, `ENROL_SECRET`. There is no KV binding at all: the release
 manifest is `latest.json` in the R2 bucket, next to the artifacts.

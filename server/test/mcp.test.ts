@@ -18,7 +18,7 @@ CREATE TABLE passkey_challenges (challenge TEXT PRIMARY KEY, kind TEXT NOT NULL,
 CREATE TABLE passkey_enrolments (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE passkey_sessions (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
 `)
-    return { AUTHORITY: made.db, PASSKEY_ORIGIN: 'https://outerlock.rycont.workers.dev' } as any
+    return { DB: made.db, PASSKEY_ORIGIN: 'https://outerlock.rycont.workers.dev' } as any
 }
 
 const rpc = (body: unknown) =>

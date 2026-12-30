@@ -1,10 +1,10 @@
 import { drizzle } from 'drizzle-orm/d1'
 import * as schema from './schema.ts'
 
-export const db = (env: Env) => drizzle(env.AUTHORITY, { schema })
+export const db = (env: Env) => drizzle(env.DB, { schema })
 
 export interface Env {
-    AUTHORITY: D1Database
+    DB: D1Database
     RELEASES: R2Bucket
     ALLOWED_FROM: string
     MAIL_COMMAND_TO: string

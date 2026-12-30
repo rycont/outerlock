@@ -52,7 +52,7 @@ beforeAll(() => {
     const made = d1()
     database = made.database
     env = {
-        AUTHORITY: made.db,
+        DB: made.db,
         PASSKEY_ORIGIN: ORIGIN,
         ALLOWED_FROM: ALLOWED,
         MAIL_COMMAND_TO: COMMANDS,
