@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { KitRouter, KitScreen, RouteChange } from "@kit";
 import { Screen, HomeState } from "home-state.slint";
-import { Theme, Action, Card, Chip, Note, Heading, SettingsRow, SettingsDivider, CliSetupActions, Minutes, TargetKind, TargetRow } from "primitives.slint";
+import { Theme, Action, Card, Chip, Note, Heading, SettingsRow, SettingsDivider, CliSetupActions, Minutes, TargetKind, TargetRow, PickTargetRow } from "primitives.slint";
 import { BalanceHome, BalanceCard } from "features/balance.slint";
 import { SocialHome, SocialCard, SocialUnlockBadge, SocialStopBadge } from "features/social-mode.slint";
 import { OpenWindowHome, OpenWindowCard, OpenWindowBadge } from "features/open-window.slint";
@@ -85,6 +85,9 @@ export component AppWindow inherits Window {
     // 열린 창이 화면에 있으면 "지금 잠그기"를 누를 수 있다.
     in property <bool> open-active;
     in property <[TargetRow]> open-targets;
+    // What the unlock sheet can open one by one.
+    in property <[TargetRow]> unlock-targets;
+    callback toggle-target(string);
     in property <string> status;
     // 비어 있지 않으면 홈에 Shizuku 재시도 카드가 뜬다.
     in property <string> shizuku-problem;
@@ -335,6 +338,14 @@ export component AppWindow inherits Window {
                     spacing: 14px;
                     Heading { text: "잠금 해제 시간"; }
                     social-input := Minutes { min-height: 48px; editor-style: true; }
+                    if root.unlock-targets.length > 0 : VerticalLayout {
+                        spacing: 4px;
+                        Text { text: "열 앱 고르기 (아무것도 고르지 않으면 전부)"; color: Theme.dim; font-size: 13px; }
+                        for row in root.unlock-targets : PickTargetRow {
+                            item: row;
+                            toggle(package) => { root.toggle-target(package); }
+                        }
+                    }
                     Action {
                         label: "잠금 풀기";
                         solid: true;

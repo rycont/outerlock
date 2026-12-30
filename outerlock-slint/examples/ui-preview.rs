@@ -73,14 +73,20 @@ fn main() -> Result<(), slint::PlatformError> {
             TargetRow {
                 name: "리더".into(),
                 kind: TargetKind::Android,
+                package: "com.example.reader".into(),
+                selected: false,
             },
             TargetRow {
                 name: "example.com".into(),
                 kind: TargetKind::Dns,
+                package: "example.com".into(),
+                selected: false,
             },
             TargetRow {
                 name: "example.org/news".into(),
                 kind: TargetKind::Url,
+                package: "example.org/news".into(),
+                selected: false,
             },
         ])));
     }
@@ -94,6 +100,41 @@ fn main() -> Result<(), slint::PlatformError> {
                 ui.set_social_can_open(true);
             }
         });
+    }
+    if mode == "picker" {
+        // The unlock sheet with its picker open, for a visual check.
+        window.set_phone(true);
+        window.set_has_home(true);
+        window.set_signed_in(true);
+        window.set_social(true);
+        window.set_social_can_open(true);
+        window.set_unlock_targets(slint::ModelRc::new(slint::VecModel::from(vec![
+            TargetRow {
+                name: "국민은행".into(),
+                kind: TargetKind::Android,
+                package: "com.kbstar.kbbank".into(),
+                selected: true,
+            },
+            TargetRow {
+                name: "인스타그램".into(),
+                kind: TargetKind::Android,
+                package: "com.instagram.android".into(),
+                selected: false,
+            },
+            TargetRow {
+                name: "유튜브".into(),
+                kind: TargetKind::Android,
+                package: "com.google.android.youtube".into(),
+                selected: false,
+            },
+            TargetRow {
+                name: "트위터".into(),
+                kind: TargetKind::Android,
+                package: "com.twitter.android".into(),
+                selected: false,
+            },
+        ])));
+        window.set_social_sheet_open(true);
     }
     let weak = window.as_weak();
     let simulate_login = mode == "login-home-flow";

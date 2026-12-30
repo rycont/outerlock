@@ -67,13 +67,26 @@ fn render(ui: &AppWindow, v: View) {
         v.open_targets
             .into_iter()
             .map(|entry| TargetRow {
-                name: entry.name.into(),
+                name: entry.name.clone().into(),
                 kind: match entry.kind {
                     Kind::Android => TargetKind::Android,
                     Kind::Dns => TargetKind::Dns,
                     Kind::Network => TargetKind::Url,
                     Kind::Cli => TargetKind::Cli,
                 },
+                package: entry.name.into(),
+                selected: false,
+            })
+            .collect::<Vec<_>>(),
+    )));
+    ui.set_unlock_targets(slint::ModelRc::new(slint::VecModel::from(
+        v.catalog
+            .iter()
+            .map(|row| TargetRow {
+                name: row.label.clone().into(),
+                kind: TargetKind::Android,
+                package: row.package.clone().into(),
+                selected: v.chosen.iter().any(|name| name == &row.package),
             })
             .collect::<Vec<_>>(),
     )));
@@ -200,6 +213,10 @@ fn window(platform: Arc<dyn Platform>) -> Result<(), slint::PlatformError> {
     let tx = commands.clone();
     ui.on_open_social(move |minutes| {
         let _ = tx.send(Command::Social(minutes.to_string()));
+    });
+    let tx = commands.clone();
+    ui.on_toggle_target(move |package| {
+        let _ = tx.send(Command::ToggleTarget(package.to_string()));
     });
     ui.on_open_emergency(move |minutes| {
         let _ = commands.send(Command::Emergency(minutes.to_string()));

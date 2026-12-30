@@ -44,6 +44,9 @@ pub struct View {
     /// 열린 창이 지금 화면에 있는지. "지금 잠그기" 버튼이 이 값을 본다.
     pub open_active: bool,
     pub open_targets: Vec<DisplayTarget>,
+    /// What the unlock sheet can open one by one, and what is ticked there.
+    pub catalog: Vec<crate::model::CatalogRow>,
+    pub chosen: Vec<String>,
     pub status: String,
     /// Shizuku 셸이 응답하지 않을 때의 안내. 비어 있으면 카드를 띄우지 않는다.
     pub shizuku_problem: String,
@@ -54,6 +57,8 @@ pub enum Command {
     #[cfg(target_os = "android")]
     AuthAborted(String, bool),
     Social(String),
+    /// Tick or untick one catalog entry in the unlock sheet.
+    ToggleTarget(String),
     SocialOff,
     LockNow,
     Home,
@@ -79,6 +84,8 @@ struct Controller {
     /// What the open window covers, as the server last named it. The apply needs
     /// it to release what the previous lock put down.
     open_packages: std::collections::BTreeSet<String>,
+    /// Entries ticked in the unlock sheet. Empty means "everything".
+    chosen: std::collections::BTreeSet<String>,
 }
 
 pub fn run(
@@ -108,6 +115,7 @@ fn run_with_api(
             rate: crate::model::Rate::EMERGENCY,
             auth_missing: false,
             open_packages: std::collections::BTreeSet::new(),
+            chosen: std::collections::BTreeSet::new(),
         };
         // A saved session decides the first screen. This reads local storage only:
         // the window opens signed in instead of showing the sign-in card while the
@@ -248,9 +256,21 @@ impl Controller {
                             return Ok(());
                         };
                         let rate = if self.view.social { crate::model::Rate::NORMAL } else { self.rate };
-                        self.api.unlock(token, minutes, rate, &[])?;
+                        // Nothing ticked means the whole catalog, which is what the
+                        // button meant before there was a picker.
+                        let targets: Vec<String> = self.chosen.iter().cloned().collect();
+                        self.api.unlock(token, minutes, rate, &targets)?;
                     }
-                    Command::SocialOff => {
+                    Command::ToggleTarget(package) => {
+                // The picker never reaches the network; it only decides what the
+                // next unlock asks for.
+                if !self.chosen.remove(&package) {
+                    self.chosen.insert(package);
+                }
+                self.view.chosen = self.chosen.iter().cloned().collect();
+                return Ok(());
+            }
+            Command::SocialOff => {
                         // 서버가 플래그를 끄고 그 모드가 연 세션만 닫는다. 앱은 잠그지 않는다.
                         self.api.feature_off(token, SOCIAL_MODE)?;
                     }
@@ -452,6 +472,22 @@ impl Controller {
                 return;
             }
         };
+        if self.platform.is_phone() {
+            // The sheet offers exactly what the server says must be locked now.
+            self.view.catalog = state
+                .packages
+                .iter()
+                .map(|package| crate::model::CatalogRow {
+                    package: package.clone(),
+                    label: self
+                        .platform
+                        .application_label(package)
+                        .unwrap_or_else(|| package.clone()),
+                })
+                .collect();
+            self.chosen.retain(|name| state.packages.contains(name));
+            self.view.chosen = self.chosen.iter().cloned().collect();
+        }
         // The lock covers the device apply only. Holding it across the network
         // read above froze the window whenever the background thread held it.
         let _policy_guard = POLICY_APPLY

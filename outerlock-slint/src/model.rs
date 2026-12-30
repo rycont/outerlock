@@ -51,6 +51,14 @@ struct OpenTarget {
     kind: Kind,
     groups: Vec<String>,
 }
+/// One entry the unlock sheet can open on its own: the name the server uses,
+/// and what to show for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogRow {
+    pub package: String,
+    pub label: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DisplayTarget {
     pub(crate) kind: Kind,
