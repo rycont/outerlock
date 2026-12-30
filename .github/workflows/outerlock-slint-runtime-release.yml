@@ -294,6 +294,9 @@ jobs:
       inputs.publish-run-id == ''
       && (needs.changes.outputs.android == '1' || needs.changes.outputs.shell == '1')
     runs-on: ubuntu-24.04
+    # The shell APK is signed here, so this job needs the same environment the
+    # signing job reads the keystore from.
+    environment: outerlock-production
     timeout-minutes: 35
     env:
       # sccache refuses to wrap an incremental build, and on a fresh runner the
