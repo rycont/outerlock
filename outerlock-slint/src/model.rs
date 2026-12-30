@@ -290,6 +290,7 @@ mod tests {
         assert!(!Rate { num: 1, den: 1 }.is_emergency());
         assert!(Rate { num: 4, den: 2 }.is_emergency());
         assert!(!Rate { num: 2, den: 2 }.is_emergency());
+        assert!(Rate { num: 6, den: 3 }.is_emergency());
     }
     #[test]
     fn open_policy_uses_only_live_authorized_projection() {
