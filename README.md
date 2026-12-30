@@ -6,7 +6,8 @@
 잠금을 풀려면 남은 시간 잔액을 쓴다.
 
 ```bash
-$ curl -s https://outerlock.example.com/locked
+$ curl -s https://outerlock.example.com/locked \
+  -H "x-outerlock-device: $OUTERLOCK_DEVICE_SECRET"
 [{"name":"com.example.app","kind":"dns","groups":[]}, …]
 ```
 
@@ -16,6 +17,9 @@ $ curl -s https://outerlock.example.com/locked
 $ curl -s -X POST https://outerlock.example.com/unlock \
   -H "Authorization: Bearer <session>" -d '{"until": 1767225600000}'
 ```
+
+읽기에는 기기 비밀이 필요하다. 목록은 쓰는 앱과 사이트 그 자체라서, 주소를 아는
+사람에게 열어 두지 않는다.
 
 집행은 기기 안에서 끝난다. 안드로이드는 Shizuku 셸 서비스로 앱을 서스펜드하고,
 리눅스는 preload 훅으로 실행을 막는다. 서버는 무엇을 잠글지만 정하고, 기기의 적용
