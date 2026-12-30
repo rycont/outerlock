@@ -44,6 +44,9 @@ export async function isOwner(request: Request, env: Env) {
     return Boolean(session && session.expiresAt > Date.now())
 }
 
+/** Until when an install that predates the device secret may still read. */
+const DEFAULT_READ_GRACE_UNTIL = Date.parse('2027-01-07T00:00:00Z')
+
 const deviceToken = (request: Request) =>
     request.headers.get('x-outerlock-device') ??
     request.headers.get('authorization')?.replace(/^Bearer /i, '') ??
@@ -70,7 +73,10 @@ export const device = base.middleware(async ({ context, next }) => {
         if (row) return next({ context: { ...context, deviceId: row.id } })
         return refuse('UNAUTHORIZED', 'not_authorized')
     }
-    const grace = Number(env.LOCKED_GRACE_UNTIL ?? 0)
+    // A committed deadline, so no deploy can drop it by forgetting an env var.
+    const grace = env.LOCKED_GRACE_UNTIL
+        ? Number(env.LOCKED_GRACE_UNTIL)
+        : DEFAULT_READ_GRACE_UNTIL
     if (Number.isFinite(grace) && grace > 0 && Date.now() < grace)
         return next({ context })
     return refuse('UNAUTHORIZED', 'not_authorized')
