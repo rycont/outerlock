@@ -44,6 +44,16 @@ filled = filled.replace(
     "bindings.text('https://outerlock.rycont.workers.dev')",
     "bindings.text('%s')" % os.environ['OUTERLOCK_PASSKEY_ORIGIN'],
 )
+# How long an install that predates the device secret may keep reading /locked
+# without one. Empty means no grace at all.
+grace = os.environ.get('OUTERLOCK_LOCKED_GRACE_UNTIL', '')
+if grace and 'LOCKED_GRACE_UNTIL' not in filled:
+    origin = "bindings.text('%s')" % os.environ['OUTERLOCK_PASSKEY_ORIGIN']
+    filled = filled.replace(
+        origin,
+        origin + ",\n            LOCKED_GRACE_UNTIL: bindings.text('%s')" % grace,
+        1,
+    )
 if '<SET_AT_DEPLOY>' in filled:
     sys.exit('a placeholder survived; refusing to write the config')
 sys.stdout.write(filled)
