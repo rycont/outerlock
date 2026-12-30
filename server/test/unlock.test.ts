@@ -30,6 +30,7 @@ CREATE TABLE passkey_credentials (id TEXT PRIMARY KEY, public_key TEXT NOT NULL,
 CREATE TABLE passkey_challenges (challenge TEXT PRIMARY KEY, kind TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE passkey_enrolments (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE passkey_sessions (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
+INSERT INTO ledger VALUES ('fund', 0, 3600, 'deposit', 'fixture');
 INSERT INTO entities VALUES ('com.android.vending','android','["phone"]');
 INSERT INTO entities VALUES ('x.com','dns','[]');
 INSERT INTO entities VALUES ('vp','cli','[]');
@@ -44,6 +45,16 @@ describe('the lock', () => {
             'vp',
             'x.com',
         ])
+    })
+
+    it('refuses to open what the balance cannot pay for', async () => {
+        await expect(
+            call(
+                router.unlockSet,
+                { until: Date.now() + 3_600_000, rate: { num: 600, den: 1 } },
+                { context: context() },
+            ),
+        ).rejects.toMatchObject({ code: 'CONFLICT' })
     })
 
     it('opens everything and then reports nothing to lock', async () => {
@@ -65,7 +76,9 @@ describe('the lock', () => {
         database.prepare('UPDATE sessions SET starts_at = starts_at - 120000').run()
         const closed = await call(router.unlockSet, { until: 0 }, { context: context() })
         expect(closed.locked).toBe(true)
-        const rows = database.prepare('SELECT delta_seconds, kind FROM ledger').all()
+        const rows = database
+            .prepare("SELECT delta_seconds, kind FROM ledger WHERE kind = 'withdraw'")
+            .all()
         expect(rows.length).toBe(1)
         expect((rows[0] as any).delta_seconds).toBeLessThanOrEqual(0)
     })

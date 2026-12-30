@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import * as valibot from 'valibot'
 import { base, owner, refuse } from '../auth.ts'
 import { db } from '../db.ts'
-import { close, current } from '../state.ts'
+import { balance, close, current } from '../state.ts'
 import { sessions } from '../schema.ts'
 import { notify } from '../push.ts'
 import { sync } from '../nextdns.ts'
@@ -48,6 +48,11 @@ export const unlockSet = base
         }
         if (open) await close(store, open, now)
         const rate = input.rate ?? { num: 1, den: 1 }
+        // Opening costs the balance; it cannot be spent into the negative.
+        const seconds = Math.floor((input.until - now) / 1000)
+        const cost = Math.floor((seconds * rate.num) / rate.den)
+        if (cost > (await balance(store)))
+            refuse('CONFLICT', 'insufficient_balance')
         await store.insert(sessions).values({
             id: randomUUID(),
             startsAt: now,
