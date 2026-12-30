@@ -431,7 +431,7 @@ impl Phone {
         if !failed.is_empty() {
             return Some(Err(crate::android::shizuku::rish::APPLY_FAILED.to_string()));
         }
-        let _ = shell_service::own_package;
+        let _ = super::shizuku::service::own_package;
         Some(Ok(None))
     }
 
