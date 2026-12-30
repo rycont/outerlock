@@ -28,6 +28,7 @@ const ACTIVE_POLL: Duration = Duration::from_millis(200);
 const SYNC_INTERVAL: Duration = Duration::from_secs(30);
 
 const BALANCE_UNREADABLE: &str = "잔액을 읽지 못했어요";
+const SESSION_EXPIRED: &str = "다시 로그인해 주세요";
 
 #[derive(Clone, Default)]
 pub struct View {
@@ -84,6 +85,9 @@ struct Controller {
     /// What the open window covers, as the server last named it. The apply needs
     /// it to release what the previous lock put down.
     open_packages: std::collections::BTreeSet<String>,
+    /// Everything the server manages, read with the device's own authority, so
+    /// a full unlock releases what the last lock put down even with no session.
+    catalog_packages: std::collections::BTreeSet<String>,
     /// Entries ticked in the unlock sheet. Empty means "everything".
     chosen: std::collections::BTreeSet<String>,
 }
@@ -115,6 +119,7 @@ fn run_with_api(
             rate: crate::model::Rate::EMERGENCY,
             auth_missing: false,
             open_packages: std::collections::BTreeSet::new(),
+            catalog_packages: std::collections::BTreeSet::new(),
             chosen: std::collections::BTreeSet::new(),
         };
         // A saved session decides the first screen. This reads local storage only:
@@ -405,6 +410,15 @@ impl Controller {
             .map(|token| self.api.balance(token))
         {
             Some(Ok(seconds)) => self.view.balance = balance_text(seconds),
+            Some(Err(Error::Http(401))) => {
+                // The server does not know this session: it is gone, so the
+                // window has to offer the passkey card instead of a dead number.
+                self.token = None;
+                self.auth_missing = true;
+                self.view.signed_in = false;
+                self.view.balance.clear();
+                self.view.status = SESSION_EXPIRED.to_string();
+            }
             Some(Err(_)) => self.view.balance = BALANCE_UNREADABLE.to_string(),
             None => {}
         }
@@ -461,6 +475,11 @@ impl Controller {
         if !self.platform.is_phone() && self.token.is_none() {
             return;
         }
+        if self.platform.is_phone()
+            && let Ok(names) = self.api.catalog()
+        {
+            self.catalog_packages = names.into_iter().collect();
+        }
         let state = match self.api.lock_state() {
             Ok(state) => state,
             Err(_) => {
@@ -494,10 +513,9 @@ impl Controller {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if self.platform.is_phone() {
-            if let Err(reason) = self
-                .platform
-                .reconcile_phone(&state, &self.open_packages)
-            {
+            let mut known = self.catalog_packages.clone();
+            known.extend(self.open_packages.iter().cloned());
+            if let Err(reason) = self.platform.reconcile_phone(&state, &known) {
                 self.view.status = format!("{} · {}", APPLY_ERROR, reason);
                 self.view.shizuku_problem = reason.clone();
                 return;

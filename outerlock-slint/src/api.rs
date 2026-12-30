@@ -241,6 +241,20 @@ impl Api {
     pub fn unlock_view(&self, token: &AccessToken) -> Result<UnlockView, Error> {
         self.get("/unlock", token)
     }
+    /// Every entry the server manages. A device reads this with its own secret,
+    /// so the apply knows what it may have to release even with no session.
+    pub fn catalog(&self) -> Result<Vec<String>, Error> {
+        #[derive(Deserialize)]
+        struct Entry {
+            name: String,
+        }
+        let (status, raw) = self.http("/catalog", None, None)?;
+        if status != 200 {
+            return Err(Error::Http(status));
+        }
+        let entries: Vec<Entry> = serde_json::from_str(&raw).map_err(|_| Error::Malformed)?;
+        Ok(entries.into_iter().map(|entry| entry.name).collect())
+    }
     /// 이 기기를 푸시 대상으로 등록한다. 서버는 같은 토큰을 한 행으로 합친다.
     ///
     /// 아직 호출자가 없다: FCM 토큰을 받아 오는 경로가 다음 커밋에서 붙는다.
