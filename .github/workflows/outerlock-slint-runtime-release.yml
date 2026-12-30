@@ -351,6 +351,15 @@ jobs:
       # and fails on the phone the first time it is called.
       - name: Every declared native must exist in the built libraries
         run: python3 ci/check-jni-symbols.py out/android android/app/src/main/java
+      - name: Cache the Gradle distribution and caches
+        if: needs.changes.outputs.shell == '1'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.gradle/wrapper
+            ~/.gradle/caches
+          key: gradle-${{ runner.os }}-${{ hashFiles('outerlock-slint/android/**/*.gradle', 'outerlock-slint/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
       - name: Build and sign the shell APK
         if: needs.changes.outputs.shell == '1'
         env:
@@ -385,11 +394,13 @@ jobs:
           retention-days: 7
 
   sign:
-    # Signing does not wait for the tests: it can run while they do, and the
-    # deploy gate below still refuses to publish anything that did not pass.
-    needs: [changes, build-linux, build-android]
+    # Signing and publishing are one job: a second job hop cost about a minute
+    # of runner scheduling, and the publish gate below still refuses anything
+    # the tests did not pass.
+    needs: [changes, build-linux, build-android, test-linux]
     if: |
       always() && inputs.publish-run-id == ''
+      && (needs.test-linux.result == 'success' || needs.test-linux.result == 'skipped')
       && (needs.build-linux.result == 'success' || needs.build-linux.result == 'skipped')
       && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped')
       && (needs.changes.outputs.linux == '1' || needs.changes.outputs.android == '1')
@@ -477,15 +488,37 @@ jobs:
           path: ${{ runner.temp }}/outerlock-release/publish/
           if-no-files-found: error
           retention-days: 7
+      - name: Set up Node.js for the Cloudflare CLI
+        if: github.event_name == 'push' || inputs.publish
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 22.24.0
+          package-manager-cache: false
+      - name: Install the pinned Cloudflare CLI
+        if: github.event_name == 'push' || inputs.publish
+        run: |
+          set -euo pipefail
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/outerlock-cf" cf@1.4.0
+          cf="$RUNNER_TEMP/outerlock-cf/node_modules/.bin/cf"
+          test "$("$cf" --version)" = '1.4.0'
+          printf '%s\n' "$RUNNER_TEMP/outerlock-cf/node_modules/.bin" >>"$GITHUB_PATH"
+      - name: Deploy immutable artifacts and promote only the new signed R2 slots
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.OUTERLOCK_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.OUTERLOCK_R2_ACCOUNT_ID }}
+          ANDROID_CERT_SHA256: ${{ vars.OUTERLOCK_ANDROID_CERT_SHA256 }}
+          CF_SEND_TELEMETRY: 'false'
+          R2_BUCKET: ${{ vars.OUTERLOCK_RUNTIME_R2_BUCKET }}
+        run: python3 ci/publish-r2.py "$RUNNER_TEMP/outerlock-release/publish"
 
   deploy:
+    # Only the republish path lives here now: publishing a run that was already
+    # signed. The normal path publishes inside the sign job.
     needs: [sign, test-linux]
-    # A push publishes; a manual dispatch publishes only when asked. The tests are
-    # the gate: nothing publishes unless they passed.
     if: |
-      always() && (github.event_name == 'push' || inputs.publish)
+      always() && inputs.publish-run-id != ''
       && (needs.test-linux.result == 'success' || needs.test-linux.result == 'skipped')
-      && (inputs.publish-run-id != '' || needs.sign.result == 'success')
     environment: outerlock-production
     runs-on: ubuntu-24.04
     timeout-minutes: 10
