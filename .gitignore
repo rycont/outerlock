@@ -22,3 +22,7 @@ build/
 /workers/*/cloudflare.config.ts
 .cloudflare/
 server/cloudflare.config.ts
+
+# build output that must never be committed
+target/
+__pycache__/
