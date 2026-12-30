@@ -84,7 +84,10 @@ Order:
    `CLOUDFLARE_API_TOKEN`, together with
    `CLOUDFLARE_ACCOUNT_ID=151c47aea09345bea53fef9648b8b958`, and set
    `NEXTDNS_API_KEY`, `FCM_SERVICE_ACCOUNT`, `PASSKEY_ORIGIN` and
-   `ENROL_SECRET` the same way.
+   `ENROL_SECRET` the same way. `NEXTDNS_DRYRUN` starts at `1`: the first sync
+   after the cutover is when the live block list changes shape, so it is read
+   before it applies. Mint a fresh build token for this project with
+   `cf builds tokens create` rather than reusing another project's.
 
 **Push freeze.** Between step 2 and step 5 nobody pushes to `main` except the
 agent running this runbook. Any push in that window deploys the new server onto
@@ -97,6 +100,13 @@ a database that has not been migrated yet.
 4. Fire the build: `cf builds create outerlock`, or retry the head commit.
 5. Verify `/locked`, `/feature-state` and `/releases/manifest` on the new
    worker, then push the client commits.
+6. Read the first NextDNS sync log. It must show the intended catalog: the dns
+   entities, including the five domains that are blocked at both layers
+   (`arxiv.org`, `hf.co`, `huggingface.co`, `huggingface.com`,
+   `wikipedia.org`), and the pluck lines as network entities, with
+   `google.com/search` style entries staying URL-scoped. When it matches, set
+   `NEXTDNS_DRYRUN=0`, redeploy through the same build path, and confirm the
+   real sync applies that diff. This is the last cutover step.
 
 The Relay Durable Object class is declared through `exports` in the config;
 dropping the declaration is what removes it. Confirm it in the build output
