@@ -54,8 +54,15 @@ WHERE json_extract(source_json, '$.phone') = 1
 ON CONFLICT (name) DO NOTHING;
 
 -- Sessions: the timer rows go, the normal one is the live lock.
+--
+-- The old model never marked a session closed when it expired: it left
+-- closed_at NULL and bumped revision on the next write, and the money went into
+-- the ledger as access:<id> rows. A copied row like that looks expired-but-open
+-- to the new server, whose minute sweep would charge it again for time the old
+-- ledger already booked. So a copied session arrives settled: closed_at is the
+-- end it ran to, whether or not the old row said so.
 INSERT INTO sessions (id, starts_at, ends_at, closed_at, rate_num, rate_den, wildcard)
-SELECT id, starts_at, ends_at, closed_at, rate_num, rate_den, wildcard
+SELECT id, starts_at, ends_at, COALESCE(closed_at, ends_at), rate_num, rate_den, wildcard
 FROM legacy_sessions
 WHERE kind = 'normal';
 

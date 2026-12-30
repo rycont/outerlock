@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { decay, minute, noon } from '../src/crons.ts'
 import { d1 } from './d1.ts'
@@ -72,5 +73,57 @@ describe('the schedules', () => {
         database.prepare('INSERT INTO ledger VALUES (?,?,?,?,?)').run('spent', Date.now(), -5, 'withdraw', 'spent')
         await decay(env)
         expect(rows('SELECT count(*) AS n FROM ledger')[0].n).toBe(1)
+    })
+})
+
+// The old shape, as the live database has it, with one session the old server
+// let run out: closed_at NULL there, the money already booked as access: rows.
+const LEGACY = `
+CREATE TABLE entities (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL,
+ groups_json TEXT NOT NULL, rate_num INTEGER NOT NULL DEFAULT 1, rate_den INTEGER NOT NULL DEFAULT 1,
+ source_json TEXT NOT NULL) STRICT;
+CREATE TABLE sessions (id TEXT PRIMARY KEY, kind TEXT NOT NULL, revision INTEGER NOT NULL UNIQUE,
+ starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL, closed_at INTEGER,
+ rate_num INTEGER NOT NULL, rate_den INTEGER NOT NULL, wildcard INTEGER NOT NULL, source_json TEXT NOT NULL) STRICT;
+CREATE TABLE session_targets (session_id TEXT NOT NULL, entity_id TEXT NOT NULL, PRIMARY KEY(session_id,entity_id)) STRICT;
+CREATE TABLE ledger (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, at_ms INTEGER NOT NULL,
+ delta_seconds INTEGER NOT NULL, kind TEXT NOT NULL, evidence TEXT NOT NULL, source_json TEXT NOT NULL) STRICT;
+CREATE TABLE devices (id TEXT PRIMARY KEY, platform TEXT NOT NULL, token TEXT NOT NULL,
+ created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL) STRICT;
+CREATE TABLE feature_state (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+ updated_by TEXT NOT NULL, source_json TEXT NOT NULL) STRICT;
+`
+
+const migration = (path: string) =>
+    readFileSync(new URL('../migrations/' + path, import.meta.url), 'utf8')
+
+describe('the sweep after a cutover', () => {
+    it('does not charge a session the old ledger already settled', async () => {
+        const made = d1()
+        const legacy = made.database
+        const ran = Date.now() - 3_600_000
+        legacy.exec(LEGACY)
+        legacy.exec(`
+INSERT INTO sessions VALUES ('ran-out','normal',7,${ran},${ran + 600_000},NULL,1,1,1,'{}');
+INSERT INTO ledger VALUES (1,'access:ran-out',${ran},-600,'deduction','ran-out','{}');
+INSERT INTO ledger VALUES (2,'access:ran-out:refund',${ran + 300_000},300,'refund','ran-out','{}');
+`)
+        legacy.exec(migration('cutover/1-rename.sql'))
+        legacy.exec(migration('0000_schema.sql'))
+        legacy.exec(migration('cutover/2-copy.sql'))
+
+        const read = (sql: string) => legacy.prepare(sql).all() as any[]
+
+        // It arrives settled, so it is not open and not waiting to be charged.
+        expect(read("SELECT closed_at FROM sessions WHERE id='ran-out'")[0]).toEqual({
+            closed_at: ran + 600_000,
+        })
+        const before = read('SELECT count(*) AS n, sum(delta_seconds) AS s FROM ledger')[0]
+
+        await minute({ DB: made.db } as any, ctx)
+
+        expect(read('SELECT count(*) AS n, sum(delta_seconds) AS s FROM ledger')[0]).toEqual(before)
+        expect(read("SELECT count(*) AS n FROM ledger WHERE id LIKE 'session:%'")[0].n).toBe(0)
+        expect(read("SELECT closed_at FROM sessions WHERE id='ran-out'")[0].closed_at).toBe(ran + 600_000)
     })
 })

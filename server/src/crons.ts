@@ -2,7 +2,7 @@
 import { and, eq, gt, isNull } from 'drizzle-orm'
 import { db, type Env } from './db.ts'
 import { ledger, sessions } from './schema.ts'
-import { current, close } from './state.ts'
+import { charge, close, current } from './state.ts'
 import { send } from './fcm.ts'
 import { sync } from './nextdns.ts'
 
@@ -15,8 +15,14 @@ export async function minute(env: Env, ctx: ExecutionContext) {
         .where(and(isNull(sessions.closedAt), gt(now, sessions.endsAt)))
         .all()
     for (const row of expired) {
-        const open = await current(store, row.startsAt + 1)
-        if (open) await close(store, open, row.endsAt)
+        // Settle the row that ran out, never whatever was open a moment after
+        // it started: a session that came from the cutover must not be charged
+        // a second time for time the old ledger already booked.
+        await store
+            .update(sessions)
+            .set({ closedAt: row.endsAt })
+            .where(eq(sessions.id, row.id))
+        await charge(store, row, row.endsAt)
     }
     if (expired.length) {
         ctx.waitUntil(send(env, ctx))

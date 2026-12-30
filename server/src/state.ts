@@ -45,8 +45,11 @@ export async function balance(db: Db): Promise<number> {
     return rows.reduce((sum, row) => sum + row.deltaSeconds, 0)
 }
 
+/** What a charge needs: the row it settles, not a whole open session. */
+export type Settled = Pick<Open, 'id' | 'startsAt' | 'rateNum' | 'rateDen'>
+
 /** Charge only the seconds a session was actually open. */
-export async function charge(db: Db, session: Open, now = Date.now()) {
+export async function charge(db: Db, session: Settled, now = Date.now()) {
     const seconds = Math.max(0, Math.floor((now - session.startsAt) / 1000))
     if (!seconds) return 0
     const cost = Math.floor((seconds * session.rateNum) / session.rateDen)
