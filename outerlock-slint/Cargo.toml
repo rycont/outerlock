@@ -43,5 +43,8 @@ debug = 0
 
 [profile.release]
 strip = true
-lto = "thin"
+# Thin LTO cost about half the link time of the desktop release binary, which is
+# the longest step of the release. The binary is not hot enough for the
+# cross-crate inlining to pay that back.
+lto = false
 codegen-units = 8
