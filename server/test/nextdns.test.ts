@@ -5,8 +5,15 @@ import { d1 } from './d1.ts'
 let env: any
 let database: import('node:sqlite').DatabaseSync
 
-const calls: { method: string; path: string; active?: boolean }[] = []
+const calls: {
+    method: string
+    path: string
+    active?: boolean
+    id?: string
+}[] = []
 let live: { id: string; active: boolean }[] = []
+// Domains the profile has no denylist entry for yet.
+let missing: string[] = []
 
 const stub = () => {
     vi.stubGlobal('fetch', async (url: string, init: any = {}) => {
@@ -16,7 +23,20 @@ const stub = () => {
             return Response.json({ data: live })
         }
         const body = JSON.parse(init.body ?? '{}')
-        calls.push({ method: init.method, path, active: body.active })
+        calls.push({
+            method: init.method,
+            path,
+            active: body.active,
+            id: body.id,
+        })
+        if (init.method === 'PATCH') {
+            const domain = decodeURIComponent(path.split('/').pop() ?? '')
+            if (missing.includes(domain))
+                return Response.json(
+                    { errors: [{ code: 'notFound' }] },
+                    { status: 404 },
+                )
+        }
         return new Response(null, { status: 204 })
     })
 }
@@ -42,6 +62,7 @@ afterEach(() => {
     vi.unstubAllGlobals()
     calls.length = 0
     live = []
+    missing = []
     database.exec('DELETE FROM sessions')
 })
 
@@ -103,15 +124,40 @@ describe('the NextDNS sync', () => {
         expect(calls.filter((call) => call.method === 'PATCH')).toEqual([])
     })
 
-    it('turns off a domain the catalog no longer tracks', async () => {
+    it('leaves a denylist entry the catalog does not track alone', async () => {
+        // His permanent blocks live in the same profile. The sync owns the
+        // catalog's domains and nothing else.
         live = [
             { id: 'x.com', active: true },
             { id: 'instagram.com', active: true },
-            { id: 'old.example', active: true },
+            { id: 'namu.wiki', active: true },
         ]
         stub()
         await sync(env)
-        expect(active('old.example')).toBe(false)
+        expect(calls.some((call) => call.path.includes('namu.wiki'))).toBe(false)
+    })
+
+    it('creates the entry for a catalog domain the profile does not have', async () => {
+        live = [{ id: 'x.com', active: true }]
+        missing = ['instagram.com']
+        stub()
+        await sync(env)
+        const created = calls.find((call) => call.method === 'POST')
+        expect(created?.path.endsWith('/denylist')).toBe(true)
+        expect(created?.id).toBe('instagram.com')
+        expect(created?.active).toBe(true)
+    })
+
+    it('does not try to create an entry when the domain is being unblocked', async () => {
+        live = []
+        missing = ['x.com']
+        const now = Date.now()
+        database
+            .prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?,?)')
+            .run('open', now, now + 60_000, null, 1, 1, 1)
+        stub()
+        await sync(env)
+        expect(calls.some((call) => call.method === 'POST')).toBe(false)
     })
 
     it('reports the diff and writes nothing in a dry run', async () => {
