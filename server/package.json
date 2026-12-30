@@ -10,6 +10,7 @@
     "format": "oxfmt -c ../.oxfmtrc.json --write 'src/**/*.ts'"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
     "@orpc/mcp": "^2.0.0-beta.55",
     "@orpc/openapi": "^2.0.0-beta.55",
     "@orpc/server": "^2.0.0-beta.55",
