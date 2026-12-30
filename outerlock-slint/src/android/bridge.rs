@@ -336,7 +336,7 @@ impl Phone {
         // The server's whole catalog is the set that can be down: what must be
         // locked now plus what the open window covers. Reading those per package
         // needs no device-wide listing, which some versions do not offer.
-        let mut asked: Vec<String> = packages.union(open).cloned().collect();
+        let mut asked: Vec<String> = crate::lock_plan::apply_scope(packages, open);
         if !asked.iter().any(|name| name == crate::lock_plan::PLAY_STORE) {
             asked.push(crate::lock_plan::PLAY_STORE.to_string());
         }

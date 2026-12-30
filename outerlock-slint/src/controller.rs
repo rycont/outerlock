@@ -27,7 +27,7 @@ const ACTIVE_POLL: Duration = Duration::from_millis(200);
 /// both land in `sync`, and nothing else decides what the window shows.
 const SYNC_INTERVAL: Duration = Duration::from_secs(30);
 
-const BALANCE_UNREADABLE: &str = "잔액을 읽지 못했어요";
+const BALANCE_UNREADABLE: &str = "잔액 오류";
 const SESSION_EXPIRED: &str = "다시 로그인해 주세요";
 
 #[derive(Clone, Default)]
@@ -415,6 +415,9 @@ impl Controller {
                 // window has to offer the passkey card instead of a dead number.
                 self.token = None;
                 self.auth_missing = true;
+                // The saved session is what the server no longer knows, so it goes
+                // too; otherwise every restart offers the same dead token.
+                let _ = self.platform.save_session("");
                 self.view.signed_in = false;
                 self.view.balance.clear();
                 self.view.status = SESSION_EXPIRED.to_string();

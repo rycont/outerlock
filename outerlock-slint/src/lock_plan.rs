@@ -40,6 +40,16 @@ pub fn plan(
     (suspend, unsuspend)
 }
 
+/// The set the device may have to change: everything the server manages, plus
+/// anything an open window names. A wildcard unlock names nothing, so the
+/// catalog is what keeps the release set non-empty.
+pub fn apply_scope(
+    catalog: &BTreeSet<String>,
+    open: &BTreeSet<String>,
+) -> Vec<String> {
+    catalog.union(open).cloned().collect()
+}
+
 /// 기기에 설치된 것만 남긴다. 목록에 있지만 지금은 없는 앱은 카탈로그에 그대로
 /// 두고, 나중에 설치되면 그때 잠근다. 없는 패키지를 한 번에 넘기면 패키지
 /// 관리자가 IllegalArgumentException으로 명령 전체를 거절한다.
@@ -83,6 +93,22 @@ mod tests {
         let (suspend, unsuspend) = plan(&desired, &current, Some("dev.rycont.outerlock"));
         assert!(suspend.is_empty());
         assert!(unsuspend.is_empty());
+    }
+
+    #[test]
+    fn a_wildcard_unlock_releases_what_the_catalog_names() {
+        // The shape /unlock answers for a wildcard: no targets at all.
+        let catalog: BTreeSet<String> = ["com.example.a", "com.example.b"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let open: BTreeSet<String> = BTreeSet::new();
+        let scope = apply_scope(&catalog, &open);
+        assert_eq!(scope.len(), 2);
+        let current: BTreeSet<String> = scope.iter().cloned().collect();
+        let (suspend, unsuspend) = plan(&BTreeSet::new(), &current, None);
+        assert!(suspend.is_empty());
+        assert_eq!(unsuspend.len(), 2);
     }
 
     #[test]
