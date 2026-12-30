@@ -14,7 +14,7 @@
 
 - `server/`: 잠금 상태와 원장, 패스키, 메일 명령, 크론(만료 재잠금, 정오 해제, 하루 10% 차감), NextDNS 동기화, FCM 푸시, 릴리스 매니페스트, MCP. HTTP 엔드포인트는 `server/src/endpoints/`에 하나씩 있고, 테이블 정의는 `server/src/schema.ts`가 유일한 소스입니다.
 - `app/`: Android와 Linux 데스크톱 Compose 앱. 두 앱의 운영 잠금 경로는 `/locked`입니다.
-- `laptop/`: Flatpak과 별도로 연결하는 네트워크·브라우저·CLI 호스트 코드와 테스트.
+- `laptop/`: Flatpak 호스트 훅(`outerlockexec.c` + `outerlocknet-bundled.c`)과 그 테스트. 브라우저 확장은 더 이상 여기 없다.
 - `ci/`: 배포 구성과 클라이언트 빌드를 돕는 스크립트.
 - 현재 잠금 정책은 [POLICY.md](POLICY.md), 컷오버와 배포 순서는 [docs/CUTOVER.md](docs/CUTOVER.md)에 있습니다.
 

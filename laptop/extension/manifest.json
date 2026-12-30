@@ -1,9 +1,0 @@
-{
-  "manifest_version": 2,
-  "name": "Outerlock",
-  "version": "1.0.0",
-  "description": "Outerlock desktop lock enforcement (URL rules layer).",
-  "permissions": ["webRequest", "webRequestBlocking", "webNavigation", "tabs", "nativeMessaging", "<all_urls>"],
-  "background": { "scripts": ["background.js"], "persistent": true },
-  "browser_specific_settings": { "gecko": { "id": "outerlock@rycont.dev", "strict_min_version": "121.0" } }
-}
