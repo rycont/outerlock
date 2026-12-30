@@ -22,9 +22,18 @@ The new server reads: `AUTHORITY` (D1), `LOCK` (KV), `INBOX` (KV), `RELEASES`
 
 ## 3. Migration
 
-Run `server/migrations/0001-cutover.sql` once, against the live database, with
-the dump in hand. It renames every old table to `legacy_*` and copies into the
-new shape. Nothing is dropped; reversing means renaming back.
+The table definitions live in `server/src/schema.ts`; the SQL in
+`server/migrations/0000_schema.sql` is generated from it with `drizzle-kit
+generate`, never written by hand. The cutover itself is data only, in two steps
+around that generated schema:
+
+1. `server/migrations/cutover/1-rename.sql` renames every old table to
+   `legacy_*`, which frees the real names.
+2. Apply the generated schema (`0000_schema.sql`, or `drizzle-kit migrate`).
+3. `server/migrations/cutover/2-copy.sql` copies the old rows into the new
+   tables.
+
+Nothing is dropped; reversing means renaming back.
 
 Check afterwards: `entities` holds every lock target with its kind, `sessions`
 holds the one live session, `ledger` has the same balance as before, and

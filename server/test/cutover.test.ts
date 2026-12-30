@@ -43,7 +43,10 @@ INSERT INTO ledger VALUES (1,'seed',1000,600,'deposit','mission','{}');
 INSERT INTO devices VALUES ('dev_aaaaaaaa-bbbb','android','token-value',1,2,2);
 INSERT INTO feature_state VALUES ('social-mode',1,5,'session','{}');
 `)
-    run(readFileSync(new URL('../migrations/0001-cutover.sql', import.meta.url), 'utf8'))
+    // The live order: rename the old tables, apply the generated schema, copy.
+    run(readFileSync(new URL('../migrations/cutover/1-rename.sql', import.meta.url), 'utf8'))
+    run(readFileSync(new URL('../migrations/0000_schema.sql', import.meta.url), 'utf8'))
+    run(readFileSync(new URL('../migrations/cutover/2-copy.sql', import.meta.url), 'utf8'))
 })
 
 const all = async (sql: string) => db.prepare(sql).all()
