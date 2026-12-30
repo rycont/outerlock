@@ -68,7 +68,11 @@ export async function sync(env: Env) {
     if (env.NEXTDNS_DRYRUN === '1') {
         console.log(
             'nextdns dry run',
-            JSON.stringify({ changes, tracked: domains.length, live: live.length }),
+            JSON.stringify({
+                changes,
+                tracked: domains.length,
+                live: live.length,
+            }),
         )
         return changes
     }

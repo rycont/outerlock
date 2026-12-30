@@ -35,8 +35,6 @@ export async function noon(env: Env, ctx: ExecutionContext) {
         .values({
             id: `noon:${noonAt}`,
             startsAt: now,
-            // Twenty minutes from the run, not from the day boundary: a retry
-            // or a manual invoke after 12:20 would otherwise open nothing.
             endsAt: now + 20 * 60_000,
             closedAt: null,
             rateNum: 0,
