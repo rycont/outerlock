@@ -5,38 +5,51 @@ use std::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-#[serde(rename_all = "UPPERCASE")]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum Kind {
-    #[serde(rename = "Android")]
     Android,
     Cli,
     Dns,
-    #[serde(rename = "Network")]
     Network,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entity {
-    id: String,
+    name: String,
     kind: Kind,
     groups: Vec<String>,
 }
 
+/// The rate the server books, as `num` seconds per `den` seconds of clock time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Rate {
+    pub num: u64,
+    pub den: u64,
+}
+impl Rate {
+    pub const NORMAL: Self = Self { num: 1, den: 1 };
+    pub const EMERGENCY: Self = Self { num: 2, den: 1 };
+    pub fn is_emergency(self) -> bool {
+        self.num >= 2 * self.den
+    }
+}
+/// The open window as `GET /unlock` reports it: what is open right now, when it
+/// closes, and which catalog entries it covers.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenPolicy {
-    as_of: u64,
-    full_open_until: Option<u64>,
+    locked: bool,
+    relock_at: Option<u64>,
+    remaining_ms: Option<u64>,
     targets: Vec<OpenTarget>,
 }
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 struct OpenTarget {
-    id: String,
+    name: String,
     kind: Kind,
     groups: Vec<String>,
-    expires_at: u64,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DisplayTarget {
@@ -55,23 +68,27 @@ impl Kind {
 }
 
 impl OpenPolicy {
+    /// When the open window closes, for a caller that only needs to schedule the
+    /// next read. Nothing is decided from it: the app re-reads the state.
+    #[cfg(target_os = "android")]
+    pub fn relock_at(&self) -> Option<u64> {
+        if self.locked {
+            return None;
+        }
+        self.relock_at
+    }
     pub fn active(
         self,
         phone: bool,
         app_label: impl Fn(&str) -> Option<String>,
     ) -> Option<(u64, u64, Vec<DisplayTarget>)> {
-        let until = self
-            .full_open_until
-            .or_else(|| self.targets.first().map(|x| x.expires_at))?;
-        let remaining = until.checked_sub(self.as_of)?;
-        if remaining == 0 || remaining > 31_536_000_000 {
+        if self.locked {
             return None;
         }
-        if self.full_open_until.is_some() {
-            return self
-                .targets
-                .is_empty()
-                .then(|| (until, remaining, Vec::new()));
+        let until = self.relock_at?;
+        let remaining = self.remaining_ms?;
+        if remaining == 0 || remaining > 31_536_000_000 {
+            return None;
         }
         if self.targets.len() > 2048 {
             return None;
@@ -79,20 +96,19 @@ impl OpenPolicy {
         let mut seen = BTreeSet::new();
         let mut labels = Vec::with_capacity(self.targets.len());
         for t in self.targets {
-            if t.expires_at != until
-                || !safe_text(&t.id)
-                || t.id.len() > 255
-                || (t.kind == Kind::Android && !package_name(&t.id))
+            if !safe_text(&t.name)
+                || t.name.len() > 255
+                || (t.kind == Kind::Android && !package_name(&t.name))
                 || t.groups.iter().any(|x| !safe_text(x))
-                || !seen.insert((t.kind, t.id.clone()))
+                || !seen.insert((t.kind, t.name.clone()))
             {
                 return None;
             }
             let name = (t.kind == Kind::Android && phone)
-                .then(|| app_label(&t.id))
+                .then(|| app_label(&t.name))
                 .flatten()
                 .filter(|label| safe_text(label))
-                .unwrap_or(t.id);
+                .unwrap_or(t.name);
             labels.push(DisplayTarget { kind: t.kind, name });
         }
         labels.sort_by_key(|item| !item.kind.applies_to(phone));
@@ -116,37 +132,37 @@ impl LockState {
         let mut cli = Vec::new();
         let mut rules = Vec::new();
         for e in rows {
-            if !safe_text(&e.id)
+            if !safe_text(&e.name)
                 || !e.groups.iter().all(|group| safe_text(group))
-                || !seen.insert((e.kind, e.id.clone()))
+                || !seen.insert((e.kind, e.name.clone()))
             {
                 return None;
             }
             match e.kind {
                 Kind::Android => {
-                    if !package_name(&e.id) || packages.len() >= 2048 {
+                    if !package_name(&e.name) || packages.len() >= 2048 {
                         return None;
                     }
-                    packages.insert(e.id);
+                    packages.insert(e.name);
                 }
                 Kind::Cli => {
-                    if !cli_name(&e.id) || cli.len() >= 256 {
+                    if !cli_name(&e.name) || cli.len() >= 256 {
                         return None;
                     }
-                    cli.push(e.id);
+                    cli.push(e.name);
                 }
                 Kind::Network => {
                     if !e.groups.iter().any(|group| group == "pluck") {
                         continue;
                     }
                     // 레거시 import 지시문은 두 리더 모두 해석하지 않는다.
-                    if legacy_import(&e.id) {
+                    if legacy_import(&e.name) {
                         continue;
                     }
-                    if !network_rule(&e.id) || rules.len() >= 512 {
+                    if !network_rule(&e.name) || rules.len() >= 512 {
                         return None;
                     }
-                    rules.push(e.id);
+                    rules.push(e.name);
                 }
                 Kind::Dns => {}
             }
@@ -274,21 +290,25 @@ mod tests {
                 .active(false, |_| None)
         };
         assert_eq!(
-            policy(r#"{"asOf":12,"fullOpenUntil":34,"targets":[]}"#).unwrap(),
+            policy(r#"{"locked":false,"relockAt":34,"remainingMs":22,"targets":[]}"#).unwrap(),
             (34, 22, Vec::new())
         );
-        assert_eq!(policy(r#"{"asOf":12,"fullOpenUntil":null,"targets":[{"id":"example.com","kind":"DNS","groups":[],"expiresAt":34}]}"#).unwrap(),(34,22,vec![DisplayTarget { kind: Kind::Dns, name: "example.com".into() }]));
-        assert!(policy(r#"{"asOf":12,"fullOpenUntil":null,"targets":[]}"#).is_none());
-        assert!(policy(r#"{"asOf":12,"fullOpenUntil":11,"targets":[]}"#).is_none());
-        assert!(policy(r#"{"asOf":12,"fullOpenUntil":null,"targets":[{"id":"example.com","kind":"DNS","groups":[],"expiresAt":34},{"id":"sample.com","kind":"DNS","groups":[],"expiresAt":35}]}"#).is_none());
+        assert_eq!(
+            policy(r#"{"locked":false,"relockAt":34,"remainingMs":22,"targets":[{"name":"example.com","kind":"dns","groups":[]}]}"#).unwrap(),
+            (34, 22, vec![DisplayTarget { kind: Kind::Dns, name: "example.com".into() }])
+        );
+        assert!(policy(r#"{"locked":true,"relockAt":null,"remainingMs":null,"targets":[]}"#).is_none());
+        assert!(policy(r#"{"locked":false,"relockAt":34,"remainingMs":0,"targets":[]}"#).is_none());
+        assert!(policy(r#"{"locked":false,"relockAt":null,"remainingMs":22,"targets":[]}"#).is_none());
+        assert!(policy(r#"{"locked":false,"relockAt":34,"remainingMs":22,"targets":[{"name":"example.com","kind":"dns","groups":[]},{"name":"example.com","kind":"dns","groups":[]}]}"#).is_none());
     }
     #[test]
     fn open_targets_resolve_android_names_and_prioritize_the_platform() {
-        let body = r#"{"asOf":12,"targets":[
-            {"id":"example.com","kind":"DNS","groups":[],"expiresAt":34},
-            {"id":"example.org/news","kind":"Network","groups":[],"expiresAt":34},
-            {"id":"com.example.reader","kind":"Android","groups":[],"expiresAt":34},
-            {"id":"com.example.unknown","kind":"Android","groups":[],"expiresAt":34}
+        let body = r#"{"locked":false,"relockAt":34,"remainingMs":22,"targets":[
+            {"name":"example.com","kind":"dns","groups":[]},
+            {"name":"example.org/news","kind":"network","groups":[]},
+            {"name":"com.example.reader","kind":"android","groups":[]},
+            {"name":"com.example.unknown","kind":"android","groups":[]}
         ]}"#;
         let decode = || serde_json::from_str::<OpenPolicy>(body).unwrap();
         let (_, _, rows) = decode()
@@ -329,24 +349,24 @@ mod tests {
         assert!(LockState::decode("{}").is_none());
         assert!(!LockState::decode("[]").unwrap().locked);
         assert!(
-            LockState::decode(r#"[{"id":"a.example","kind":"DNS","groups":[]}]"#)
+            LockState::decode(r#"[{"name":"a.example","kind":"dns","groups":[]}]"#)
                 .unwrap()
                 .locked
         );
         assert!(
-            LockState::decode(r#"[{"id":"a.b; exit","kind":"Android","groups":[]}]"#).is_none()
+            LockState::decode(r#"[{"name":"a.b; exit","kind":"android","groups":[]}]"#).is_none()
         );
-        assert!(LockState::decode(r#"[{"id":"a.b","kind":"Android","groups":[]},{"id":"a.b","kind":"Android","groups":[]}]"#).is_none());
+        assert!(LockState::decode(r#"[{"name":"a.b","kind":"android","groups":[]},{"name":"a.b","kind":"android","groups":[]}]"#).is_none());
     }
     #[test]
     fn locked_state_keeps_the_final_cli_and_network_decisions() {
         const ROWS: [&str; 6] = [
-            r#"{"id":"pnpm","kind":"CLI","groups":[]}"#,
-            r#"{"id":"block program pnpm","kind":"Network","groups":["pluck"]}"#,
-            r#"{"id":"block https://news.example/x program vp","kind":"Network","groups":["pluck"]}"#,
-            r#"{"id":"import 6f1c0a1e-1f2b-4c3d-8e9f-0123456789ab","kind":"Network","groups":["pluck"]}"#,
-            r#"{"id":"block program vp","kind":"Network","groups":["other"]}"#,
-            r#"{"id":"com.example.reader","kind":"Android","groups":[]}"#,
+            r#"{"name":"pnpm","kind":"cli","groups":[]}"#,
+            r#"{"name":"block program pnpm","kind":"network","groups":["pluck"]}"#,
+            r#"{"name":"block https://news.example/x program vp","kind":"network","groups":["pluck"]}"#,
+            r#"{"name":"import 6f1c0a1e-1f2b-4c3d-8e9f-0123456789ab","kind":"network","groups":["pluck"]}"#,
+            r#"{"name":"block program vp","kind":"network","groups":["other"]}"#,
+            r#"{"name":"com.example.reader","kind":"android","groups":[]}"#,
         ];
         let body = format!("[{}]", ROWS.join(","));
         let state = LockState::decode(&body).unwrap_or_else(|| panic!("decode failed: {body}"));

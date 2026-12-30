@@ -85,27 +85,20 @@ struct StoredSession {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnlockView {
-    pub rate: u8,
+    pub rate: crate::model::Rate,
     #[serde(flatten)]
     pub open: crate::model::OpenPolicy,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnlockReply {
-    pub until: u64,
-    pub rate: u8,
+    #[serde(rename = "relockAt")]
+    pub relock_at: Option<u64>,
 }
 #[derive(Deserialize)]
 struct Bank {
     #[serde(rename = "balanceSeconds")]
     balance_seconds: i64,
-}
-#[cfg(target_os = "android")]
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct LockTiming {
-    locked: bool,
-    remaining_ms: Option<u64>,
 }
 
 impl Api {
@@ -208,11 +201,15 @@ impl Api {
         }
         LockState::decode(&raw).ok_or(Error::Malformed)
     }
+    /// When the server relocks, from the one view that carries it. Only ever a
+    /// scheduling hint for the next read.
     #[cfg(target_os = "android")]
-    pub fn lock_deadline(&self) -> Result<Option<u64>, Error> {
-        let t: LockTiming = Self::decode(self.http("/lock", None, None)?)?;
-        Ok(t.remaining_ms
-            .filter(|ms| !t.locked && *ms > 0 && *ms <= 31_536_000_000))
+    pub fn lock_deadline(&self, token: &AccessToken) -> Result<Option<u64>, Error> {
+        let view: UnlockView = self.get("/unlock", token)?;
+        Ok(view
+            .open
+            .relock_at()
+            .filter(|ms| *ms > 0 && *ms <= 31_536_000_000))
     }
     /// 잠금이 바뀌면 서버가 밀어 준다. 연결이 끊기면 조용히 돌아와 다시 붙는다.
     #[cfg(not(target_os = "android"))]
@@ -443,25 +440,32 @@ impl Api {
         &self,
         token: &AccessToken,
         minutes: u32,
-        rate: u8,
+        rate: crate::model::Rate,
     ) -> Result<UnlockReply, Error> {
         let (until, body) = unlock_until(minutes, rate)?;
         let reply: UnlockReply = self.post("/unlock", token, body)?;
-        if reply.until != until || reply.rate != rate {
+        if reply.relock_at != Some(until) {
             return Err(Error::Malformed);
         }
         Ok(reply)
     }
 }
 
-fn unlock_until(minutes: u32, rate: u8) -> Result<(u64, Value), Error> {
-    if !(1..=525_600).contains(&minutes) || !(1..=2).contains(&rate) {
+fn unlock_until(minutes: u32, rate: crate::model::Rate) -> Result<(u64, Value), Error> {
+    if !(1..=525_600).contains(&minutes)
+        || rate.num == 0
+        || rate.den == 0
+        || rate.num > 8 * rate.den
+    {
         return Err(Error::Malformed);
     }
     let until = now_ms()
         .and_then(|now| now.checked_add(u64::from(minutes) * 60_000))
         .ok_or(Error::Malformed)?;
-    Ok((until, json!({"until": until, "rate": rate})))
+    Ok((
+        until,
+        json!({"until": until, "rate": {"num": rate.num, "den": rate.den}}),
+    ))
 }
 fn cookie_value(header: &str, name: &str) -> Option<String> {
     let value = header.split(';').next()?.trim();
@@ -614,10 +618,14 @@ mod lock_tests {
 
     #[test]
     fn the_unlock_view_reads_the_window_and_the_price() {
-        let body = r#"{"locked":true,"relockAt":34,"remainingMs":22,"rate":1,"fullOpenUntil":34,"targets":[],"asOf":12}"#;
-        let view: UnlockView = serde_json::from_str(body).unwrap();
-        assert_eq!(view.rate, 1);
+        let open = r#"{"locked":false,"relockAt":34,"remainingMs":22,"rate":{"num":2,"den":1},"targets":[],"asOf":12}"#;
+        let view: UnlockView = serde_json::from_str(open).unwrap();
+        assert_eq!(view.rate, crate::model::Rate::EMERGENCY);
+        assert!(view.rate.is_emergency());
         assert_eq!(view.open.active(false, |_| None), Some((34, 22, Vec::new())));
+        let closed = r#"{"locked":true,"relockAt":null,"remainingMs":null,"rate":{"num":1,"den":1},"targets":[],"asOf":12}"#;
+        let view: UnlockView = serde_json::from_str(closed).unwrap();
+        assert_eq!(view.open.active(false, |_| None), None);
     }
 }
 #[cfg(test)]

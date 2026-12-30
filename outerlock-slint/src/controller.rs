@@ -72,7 +72,7 @@ struct Controller {
     /// The server pushed a lock change: the next refetch answers it with a
     /// notification built from the response, never from the timer.
     push_pending: bool,
-    rate: u8,
+    rate: crate::model::Rate,
     auth_missing: bool,
 }
 
@@ -100,7 +100,7 @@ fn run_with_api(
             auth_tx,
             next_sync: Instant::now(),
             push_pending: false,
-            rate: 2,
+            rate: crate::model::Rate::EMERGENCY,
             auth_missing: false,
         };
         // A saved session decides the first screen. This reads local storage only:
@@ -241,7 +241,7 @@ impl Controller {
                             self.bad_minutes();
                             return Ok(());
                         };
-                        let rate = if self.view.social { 1 } else { self.rate };
+                        let rate = if self.view.social { crate::model::Rate::NORMAL } else { self.rate };
                         self.api.unlock(token, minutes, rate)?;
                     }
                     Command::SocialOff => {
@@ -253,7 +253,7 @@ impl Controller {
                             self.bad_minutes();
                             return Ok(());
                         };
-                        self.api.unlock(token, minutes, 2)?;
+                        self.api.unlock(token, minutes, crate::model::Rate::EMERGENCY)?;
                         self.view.emergency_active = true;
                     }
                     _ => unreachable!(),
@@ -398,7 +398,7 @@ impl Controller {
             self.view.open_active = false;
             self.view.open_targets.clear();
             self.rate = view.rate;
-            self.view.emergency = view.rate == 2;
+            self.view.emergency = view.rate.is_emergency();
             if let Some((until, remaining, labels)) = view.open.active(self.platform.is_phone(), |p| {
                 self.platform.application_label(p)
             })
@@ -652,13 +652,17 @@ mod startup_tests {
                 let path = line.split_whitespace().nth(1).unwrap_or_default().to_owned();
                 let reply = match path.as_str() {
                     "/balance" => ("200 OK", r#"{"balanceSeconds":1500}"#.to_owned()),
-                    "/feature-state/social-mode" => {
+                    "/feature-state" => {
                         std::thread::sleep(social_delay);
-                        ("200 OK", r#"{"name":"social-mode","enabled":true}"#.to_owned())
+                        (
+                            "200 OK",
+                            r#"{"features":[{"name":"social-mode","enabled":true,"updatedAt":null}]}"#
+                                .to_owned(),
+                        )
                     }
                     "/unlock" => (
                         "200 OK",
-                        r#"{"locked":true,"relockAt":null,"remainingMs":null,"rate":1,"fullOpenUntil":null,"targets":[],"asOf":0}"#
+                        r#"{"locked":false,"relockAt":1900000000000,"remainingMs":600000,"rate":{"num":1,"den":1},"targets":[],"asOf":1899999400000}"#
                             .to_owned(),
                     ),
                     _ => ("404 Not Found", String::new()),
