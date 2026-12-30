@@ -131,6 +131,13 @@ From the `LOCK` namespace, delete: `locked`, `lock_rev`, `last_set`,
 `manifest:fraction`, `manifest:rates`, `nextdns:sync`, `feed`, `feed_events`,
 and the seven `img:*` keys.
 
-Keep `releases` (the new server reads it) and the whole `INBOX` namespace (the
-mail command queue). The `SESSION` and `afkathon-2026-session` namespaces belong
-to other projects and are not ours to touch.
+Keep `releases`: the new server reads it.
+
+The `INBOX` namespace (`1c86a0bebce34550a618229fb538b71c`) is dead once the new
+server is live: the mail queue belonged to the two-worker split, and mail now
+runs inline in the email handler. Its four remaining `msg/*` keys expire within
+the week anyway. Delete the whole namespace after the same verification, never
+before — until the deploy the old mail worker still reads it.
+
+The `SESSION` and `afkathon-2026-session` namespaces belong to other projects
+and are not ours to touch.
