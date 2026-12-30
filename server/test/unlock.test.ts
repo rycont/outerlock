@@ -1,0 +1,82 @@
+import { call } from '@orpc/server'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { router } from '../src/api.ts'
+import { d1 } from './d1.ts'
+
+let database: import('node:sqlite').DatabaseSync
+let env: any
+
+const context = () => ({
+    env,
+    ctx: { waitUntil: () => {}, passThroughOnException: () => {} } as any,
+    request: new Request('https://outerlock.rycont.workers.dev/unlock'),
+    mail: true,
+})
+
+beforeAll(() => {
+    const made = d1()
+    database = made.database
+    env = { AUTHORITY: made.db }
+    database.exec(`
+CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL, groups TEXT NOT NULL) STRICT;
+CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
+ closed_at INTEGER, rate_num INTEGER NOT NULL, rate_den INTEGER NOT NULL, wildcard INTEGER NOT NULL) STRICT;
+CREATE TABLE session_targets (session_id TEXT NOT NULL, entity_name TEXT NOT NULL, PRIMARY KEY(session_id, entity_name)) STRICT;
+CREATE TABLE ledger (id TEXT PRIMARY KEY, at INTEGER NOT NULL, delta_seconds INTEGER NOT NULL,
+ kind TEXT NOT NULL, reason TEXT NOT NULL) STRICT;
+CREATE TABLE devices (id TEXT PRIMARY KEY, platform TEXT NOT NULL, token TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT;
+CREATE TABLE feature_state (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT;
+CREATE TABLE passkey_credentials (id TEXT PRIMARY KEY, public_key TEXT NOT NULL, counter INTEGER NOT NULL, created_at INTEGER NOT NULL) STRICT;
+CREATE TABLE passkey_challenges (challenge TEXT PRIMARY KEY, kind TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
+CREATE TABLE passkey_enrolments (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
+CREATE TABLE passkey_sessions (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
+INSERT INTO entities VALUES ('com.android.vending','android','["phone"]');
+INSERT INTO entities VALUES ('x.com','dns','[]');
+INSERT INTO entities VALUES ('vp','cli','[]');
+`)
+})
+
+describe('the lock', () => {
+    it('locks everything when nothing is open', async () => {
+        const locked = await call(router.locked, undefined, { context: context() })
+        expect(locked.map((row: any) => row.name).sort()).toEqual([
+            'com.android.vending',
+            'vp',
+            'x.com',
+        ])
+    })
+
+    it('opens everything and then reports nothing to lock', async () => {
+        const until = Date.now() + 60_000
+        const opened = await call(
+            router.unlockSet,
+            { until, rate: { num: 1, den: 1 } },
+            { context: context() },
+        )
+        expect(opened).toEqual({ locked: false, relockAt: until })
+        expect(await call(router.locked, undefined, { context: context() })).toEqual([])
+        const view = await call(router.unlock, undefined, { context: context() })
+        expect(view.locked).toBe(false)
+        expect(view.targets).toEqual([])
+    })
+
+    it('closes again and books what was open', async () => {
+        // The window was open for two minutes, so the close books that time.
+        database.prepare('UPDATE sessions SET starts_at = starts_at - 120000').run()
+        const closed = await call(router.unlockSet, { until: 0 }, { context: context() })
+        expect(closed.locked).toBe(true)
+        const rows = database.prepare('SELECT delta_seconds, kind FROM ledger').all()
+        expect(rows.length).toBe(1)
+        expect((rows[0] as any).delta_seconds).toBeLessThanOrEqual(0)
+    })
+
+    it('keeps the balance through the balance endpoint', async () => {
+        const before = await call(router.balanceView, undefined, { context: context() })
+        const after = await call(
+            router.balanceAppend,
+            { deltaSeconds: 600, reason: 'mission' },
+            { context: context() },
+        )
+        expect(after.balanceSeconds).toBe(before.balanceSeconds + 600)
+    })
+})
