@@ -23,6 +23,7 @@ export default defineConfig({
             MAIL_COMMAND_TO: bindings.text('<SET_AT_DEPLOY>'),
             NEXTDNS_API_KEY: bindings.secret(),
             PASSKEY_ORIGIN: bindings.text('https://outerlock.rycont.workers.dev'),
+            ENROL_SECRET: bindings.secret(),
             FCM_SERVICE_ACCOUNT: bindings.secret(),
         },
     },

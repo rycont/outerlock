@@ -42,7 +42,10 @@ export default {
                     },
                 })
             if (url.pathname === '/auth/passkeys/registration-tokens')
-                return (await isOwner(request, env))
+                return (await isOwner(request, env)) ||
+                    (env.ENROL_SECRET &&
+                        request.headers.get('authorization') ===
+                            `Bearer ${env.ENROL_SECRET}`)
                     ? mintEnrolment(env)
                     : Response.json(
                           { error: 'not_authorized' },

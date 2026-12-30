@@ -11,6 +11,7 @@ export interface Env {
     ALLOWED_FROM: string
     MAIL_COMMAND_TO: string
     PASSKEY_ORIGIN: string
+    ENROL_SECRET?: string
     NEXTDNS_API_KEY?: string
     FCM_SERVICE_ACCOUNT?: string
     EMAIL?: SendEmail
