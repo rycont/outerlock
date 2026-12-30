@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "cf dev",
+    "deploy": "bash scripts/deploy.sh",
     "build": "cf deploy --dry-run",
     "test": "vitest run",
     "check": "oxlint -c ../.oxlintrc.json src && oxfmt -c ../.oxfmtrc.json --check 'src/**/*.ts' && node scripts/check-migrations.mjs",
