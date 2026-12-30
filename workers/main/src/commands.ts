@@ -7,18 +7,29 @@
 // keeps the paths and methods that already exist.
 import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
-import * as v from 'valibot'
+import * as valibot from 'valibot'
 
 /** What a command needs from the worker: the authority methods, nothing else. */
 export interface CommandPorts {
     run(command: CommandName, input: unknown): Promise<unknown>
 }
 
-const procedure = <Input extends v.GenericSchema, Output extends v.GenericSchema>(
-    meta: { method: 'GET' | 'POST'; path: string; operationId: string; summary: string },
+const procedure = <
+    Input extends valibot.GenericSchema,
+    Output extends valibot.GenericSchema,
+>(
+    meta: {
+        method: 'GET' | 'POST'
+        path: string
+        operationId: string
+        summary: string
+    },
     input: Input,
     output: Output,
-    handler: (context: { input: v.InferOutput<Input>; context: CommandPorts }) => Promise<v.InferOutput<Output>>,
+    handler: (context: {
+        input: valibot.InferOutput<Input>
+        context: CommandPorts
+    }) => Promise<valibot.InferOutput<Output>>,
 ) =>
     os
         .meta(openapi(meta))
@@ -26,15 +37,21 @@ const procedure = <Input extends v.GenericSchema, Output extends v.GenericSchema
         .output(output)
         .handler(({ input, context }) => handler({ input, context }))
 
-const Nothing = v.object({})
+const Nothing = valibot.object({})
 /** A command whose callers send no body at all still has to answer. */
-const NoBody = v.fallback(v.object({}), {})
-const Locked = v.object({ locked: v.boolean(), packages: v.array(v.string()) })
-const Session = v.object({ until: v.number(), rate: v.optional(v.number()) })
-const Credit = v.object({
-    seconds: v.number(),
-    reason: v.optional(v.string()),
-    operationId: v.string(),
+const NoBody = valibot.fallback(valibot.object({}), {})
+const Locked = valibot.object({
+    locked: valibot.boolean(),
+    packages: valibot.array(valibot.string()),
+})
+const Session = valibot.object({
+    until: valibot.number(),
+    rate: valibot.optional(valibot.number()),
+})
+const Credit = valibot.object({
+    seconds: valibot.number(),
+    reason: valibot.optional(valibot.string()),
+    operationId: valibot.string(),
 })
 
 /**
@@ -46,91 +63,171 @@ export const COMMANDS = {
     lock: {
         public: false,
         procedure: procedure(
-            { method: 'POST', path: '/api/lock', operationId: 'lock', summary: '잠그기' },
-            v.fallback(v.object({ ifCurrent: v.optional(v.string()) }), {}),
+            {
+                method: 'POST',
+                path: '/api/lock',
+                operationId: 'lock',
+                summary: '잠그기',
+            },
+            valibot.fallback(
+                valibot.object({
+                    ifCurrent: valibot.optional(valibot.string()),
+                }),
+                {},
+            ),
             Nothing,
-            ({ input, context }) => context.run('lock', input) as Promise<object>,
+            ({ input, context }) =>
+                context.run('lock', input) as Promise<object>,
         ),
     },
     unlock: {
         public: false,
         procedure: procedure(
-            { method: 'POST', path: '/api/unlock', operationId: 'unlock', summary: '열기' },
+            {
+                method: 'POST',
+                path: '/api/unlock',
+                operationId: 'unlock',
+                summary: '열기',
+            },
             Session,
             Nothing,
-            ({ input, context }) => context.run('unlock', input) as Promise<object>,
+            ({ input, context }) =>
+                context.run('unlock', input) as Promise<object>,
         ),
     },
     socialOn: {
         public: false,
         procedure: procedure(
-            { method: 'POST', path: '/api/social-mode/on', operationId: 'socialOn', summary: '사회적 상황 모드 켜기' },
+            {
+                method: 'POST',
+                path: '/api/social-mode/on',
+                operationId: 'socialOn',
+                summary: '사회적 상황 모드 켜기',
+            },
             NoBody,
             Nothing,
-            ({ input, context }) => context.run('socialOn', input) as Promise<object>,
+            ({ input, context }) =>
+                context.run('socialOn', input) as Promise<object>,
         ),
     },
     socialOff: {
         public: false,
         procedure: procedure(
-            { method: 'POST', path: '/api/social-mode/off', operationId: 'socialOff', summary: '사회적 상황 모드 끄기' },
+            {
+                method: 'POST',
+                path: '/api/social-mode/off',
+                operationId: 'socialOff',
+                summary: '사회적 상황 모드 끄기',
+            },
             NoBody,
             Nothing,
-            ({ input, context }) => context.run('socialOff', input) as Promise<object>,
+            ({ input, context }) =>
+                context.run('socialOff', input) as Promise<object>,
         ),
     },
     credit: {
         public: false,
         procedure: procedure(
-            { method: 'POST', path: '/api/credit', operationId: 'credit', summary: '시간 적립' },
+            {
+                method: 'POST',
+                path: '/api/credit',
+                operationId: 'credit',
+                summary: '시간 적립',
+            },
             Credit,
             Nothing,
-            ({ input, context }) => context.run('credit', input) as Promise<object>,
+            ({ input, context }) =>
+                context.run('credit', input) as Promise<object>,
         ),
     },
     unlockTerms: {
         public: false,
         procedure: procedure(
-            { method: 'POST', path: '/api/open-targets', operationId: 'unlockTerms', summary: '열기 조건' },
+            {
+                method: 'POST',
+                path: '/api/open-targets',
+                operationId: 'unlockTerms',
+                summary: '열기 조건',
+            },
             NoBody,
-            v.object({ rate: v.number(), targets: v.array(v.string()) }),
-            ({ input, context }) => context.run('unlockTerms', input) as Promise<{ rate: number; targets: string[] }>,
+            valibot.object({
+                rate: valibot.number(),
+                targets: valibot.array(valibot.string()),
+            }),
+            ({ input, context }) =>
+                context.run('unlockTerms', input) as Promise<{
+                    rate: number
+                    targets: string[]
+                }>,
         ),
     },
     lockState: {
         public: true,
         procedure: procedure(
-            { method: 'GET', path: '/locked', operationId: 'lockState', summary: '잠금 상태' },
+            {
+                method: 'GET',
+                path: '/locked',
+                operationId: 'lockState',
+                summary: '잠금 상태',
+            },
             Nothing,
             Locked,
-            ({ input, context }) => context.run('lockState', input) as Promise<{ locked: boolean; packages: string[] }>,
+            ({ input, context }) =>
+                context.run('lockState', input) as Promise<{
+                    locked: boolean
+                    packages: string[]
+                }>,
         ),
     },
     balance: {
         public: false,
         procedure: procedure(
-            { method: 'GET', path: '/balance', operationId: 'balance', summary: '잔액' },
+            {
+                method: 'GET',
+                path: '/balance',
+                operationId: 'balance',
+                summary: '잔액',
+            },
             Nothing,
-            v.object({ balanceSeconds: v.number() }),
-            ({ input, context }) => context.run('balance', input) as Promise<{ balanceSeconds: number }>,
+            valibot.object({ balanceSeconds: valibot.number() }),
+            ({ input, context }) =>
+                context.run('balance', input) as Promise<{
+                    balanceSeconds: number
+                }>,
         ),
     },
     featureState: {
         public: false,
         procedure: procedure(
-            { method: 'GET', path: '/feature-state', operationId: 'featureState', summary: '기능 상태' },
-            v.object({ name: v.string() }),
-            v.object({ enabled: v.boolean() }),
-            ({ input, context }) => context.run('featureState', input) as Promise<{ enabled: boolean }>,
+            {
+                method: 'GET',
+                path: '/feature-state',
+                operationId: 'featureState',
+                summary: '기능 상태',
+            },
+            valibot.object({ name: valibot.string() }),
+            valibot.object({ enabled: valibot.boolean() }),
+            ({ input, context }) =>
+                context.run('featureState', input) as Promise<{
+                    enabled: boolean
+                }>,
         ),
     },
     socialEnabled: {
         public: true,
         procedure: procedure(
-            { method: 'GET', path: '/api/social-mode', operationId: 'socialEnabled', summary: '모드 켜짐 여부' },
+            {
+                method: 'GET',
+                path: '/api/social-mode',
+                operationId: 'socialEnabled',
+                summary: '모드 켜짐 여부',
+            },
             Nothing,
-            v.object({ enabled: v.boolean() }),
-            ({ input, context }) => context.run('socialEnabled', input) as Promise<{ enabled: boolean }>,
+            valibot.object({ enabled: valibot.boolean() }),
+            ({ input, context }) =>
+                context.run('socialEnabled', input) as Promise<{
+                    enabled: boolean
+                }>,
         ),
     },
 } as const
@@ -142,5 +239,8 @@ export const COMMAND_NAMES = Object.keys(COMMANDS) as CommandName[]
 
 /** The oRPC router the HTTP, mail and MCP adapters all read from. */
 export const router = Object.fromEntries(
-    Object.entries(COMMANDS).map(([name, command]) => [name, command.procedure]),
+    Object.entries(COMMANDS).map(([name, command]) => [
+        name,
+        command.procedure,
+    ]),
 )

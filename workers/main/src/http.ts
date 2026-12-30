@@ -8,7 +8,10 @@ import { COMMANDS, type CommandPorts } from './commands.ts'
 
 export const router = os.router(
     Object.fromEntries(
-        Object.entries(COMMANDS).map(([name, command]) => [name, command.procedure]),
+        Object.entries(COMMANDS).map(([name, command]) => [
+            name,
+            command.procedure,
+        ]),
     ),
 )
 
@@ -23,6 +26,8 @@ export async function serveCommand(
     request: Request,
     run: CommandPorts['run'],
 ): Promise<Response | null> {
-    const { matched, response } = await handler.handle(request, { context: { run } })
+    const { matched, response } = await handler.handle(request, {
+        context: { run },
+    })
     return matched ? response : null
 }

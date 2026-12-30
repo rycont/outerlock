@@ -115,7 +115,11 @@ export async function makeFcmSender(env, request = fetch, now = Date.now()) {
                 error: detail,
             }
         } catch (error) {
-            return { result: 'retry', status: null, error: String(error).slice(0, 300) }
+            return {
+                result: 'retry',
+                status: null,
+                error: String(error).slice(0, 300),
+            }
         }
     }
 }
