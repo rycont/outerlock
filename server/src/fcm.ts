@@ -62,6 +62,9 @@ async function accessToken(service: {
     return (await response.json<{ access_token: string }>()).access_token
 }
 
+/** A 3xx means the endpoint refused to answer; it is never followed. */
+export const isRefusal = (status: number) => status >= 300 && status < 400
+
 /** Push the lock state now. Called from the request path and the cron. */
 export async function send(env: Env, ctx: ExecutionContext) {
     const service = JSON.parse(env.FCM_SERVICE_ACCOUNT ?? '{}')
@@ -74,6 +77,10 @@ export async function send(env: Env, ctx: ExecutionContext) {
                 `https://fcm.googleapis.com/v1/projects/${service.project_id}/messages:send`,
                 {
                     method: 'POST',
+                    // The Workers runtime rejects a redirect mode of error outright,
+                    // which killed every send before it left the worker. A unit test
+                    // can stub fetch and never see that, so this line is the contract.
+                    redirect: 'manual',
                     headers: {
                         authorization: `Bearer ${token}`,
                         'content-type': 'application/json',
@@ -87,6 +94,8 @@ export async function send(env: Env, ctx: ExecutionContext) {
                     }),
                 },
             )
+            if (isRefusal(response.status))
+                throw new Error(`fcm send refused with ${response.status}`)
             if (response.status === 404 || response.status === 400) {
                 await db(env).delete(devices).where(eq(devices.id, row.id))
                 return
