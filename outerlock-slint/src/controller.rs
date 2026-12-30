@@ -27,6 +27,8 @@ const ACTIVE_POLL: Duration = Duration::from_millis(200);
 /// both land in `sync`, and nothing else decides what the window shows.
 const SYNC_INTERVAL: Duration = Duration::from_secs(30);
 
+const BALANCE_UNREADABLE: &str = "잔액을 읽지 못했어요";
+
 #[derive(Clone, Default)]
 pub struct View {
     pub signed_in: bool,
@@ -371,12 +373,16 @@ impl Controller {
             return;
         }
         self.view.signed_in = true;
-        if let Some(seconds) = self
+        // A balance that never arrives leaves the screen saying it is still
+        // checking, so a failed read has to say so instead.
+        match self
             .token
             .as_ref()
-            .and_then(|token| self.api.balance(token).ok())
+            .map(|token| self.api.balance(token))
         {
-            self.view.balance = balance_text(seconds);
+            Some(Ok(seconds)) => self.view.balance = balance_text(seconds),
+            Some(Err(_)) => self.view.balance = BALANCE_UNREADABLE.to_string(),
+            None => {}
         }
     }
     fn sync_owner(&mut self) {
