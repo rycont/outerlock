@@ -70,7 +70,17 @@ python3 ci/sign-manifest.py --target linux-x86_64 --sequence "$RUNTIME_SEQUENCE"
 if [[ "$SHELL_RELEASE" = 1 ]]; then
   python3 ci/sign-manifest.py --target android-shell-apk --sequence "$SHELL_VERSION_CODE" --artifact "$OUTPUT/outerlock-shell.apk" --signer "$signer" --key "$secrets_dir/release.pem" --out "$OUTPUT"
 fi
-python3 ci/sign-version.py --publish "$OUTPUT" --signer "$signer" --key "$secrets_dir/release.pem"
+# The document must keep the slots this run did not build: a runtime-only
+# release still has to name the published shell APK.
+previous_args=()
+previous="$work/previous-current.json"
+if curl --fail --silent --show-error --location \
+  -A outerlock-release/1 \
+  "https://outerlock.rycont.workers.dev/releases/version/current.json" \
+  -o "$previous"; then
+  previous_args=(--previous "$previous")
+fi
+python3 ci/sign-version.py --publish "$OUTPUT" --signer "$signer" --key "$secrets_dir/release.pem" "${previous_args[@]}"
 mkdir -p "$OUTPUT/install-linux"
 install -Dm755 "$ARTIFACTS/outerlock-launcher" "$OUTPUT/install-linux/outerlock"
 install -Dm644 desktop/dev.rycont.Outerlock.desktop "$OUTPUT/install-linux/"

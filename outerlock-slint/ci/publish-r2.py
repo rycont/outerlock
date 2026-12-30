@@ -194,8 +194,17 @@ with tempfile.TemporaryDirectory(prefix="outerlock-release-publish-") as tmp:
             "sequence": incoming["sequence"], "package": incoming["package"],
             "shell_abi": incoming["shell_abi"], "path": f"{channel}/{filename}",
             "size": incoming["size"], "sha256": incoming["sha256"]}
-    if doc["platforms"] != expected:
-        raise RuntimeError("Release document does not match the signed manifests; deployment stopped")
+    # The document also carries slots this run did not build (a runtime release
+    # leaves the shell APK slot alone). Every slot this run did build must match
+    # its signed manifest; the carried ones keep the entry they were signed with.
+    for target, entry in expected.items():
+        if doc["platforms"].get(target) != entry:
+            raise RuntimeError("Release document does not match the signed manifests; deployment stopped")
+    for target, entry in doc["platforms"].items():
+        if target in expected:
+            continue
+        if not (isinstance(entry, dict) and set(entry) == {"sequence", "package", "shell_abi", "path", "size", "sha256"}):
+            raise RuntimeError(f"Release document carries a malformed slot: {target}")
     release_sequence = max(item["sequence"] for target, item in expected.items()
                            if target != "android-shell-apk")
     for key in (f"version/v{release_sequence}.json", "version/current.json"):
