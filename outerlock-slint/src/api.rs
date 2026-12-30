@@ -247,13 +247,19 @@ impl Api {
         #[derive(Deserialize)]
         struct Entry {
             name: String,
+            kind: String,
         }
         let (status, raw) = self.http("/catalog", None, None)?;
         if status != 200 {
             return Err(Error::Http(status));
         }
         let entries: Vec<Entry> = serde_json::from_str(&raw).map_err(|_| Error::Malformed)?;
-        Ok(entries.into_iter().map(|entry| entry.name).collect())
+        // Only packages can be suspended; dns and cli entries are not device apps.
+        Ok(entries
+            .into_iter()
+            .filter(|entry| entry.kind == "android")
+            .map(|entry| entry.name)
+            .collect())
     }
     /// 이 기기를 푸시 대상으로 등록한다. 서버는 같은 토큰을 한 행으로 합친다.
     ///
