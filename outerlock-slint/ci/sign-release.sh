@@ -54,12 +54,19 @@ test -x "$signer"
 # The APK only changes with the shell, so a runtime-only release publishes the
 # runtimes alone and never touches Gradle.
 if [[ "$SHELL_RELEASE" = 1 ]]; then
-  (cd android && "$OUTERLOCK_GRADLE" --no-daemon :app:assembleRelease \
-    -PouterlockBootstrapLib="$ARTIFACTS/android-bootstrap.so" \
-    "${rish_args[@]}" "${extras_args[@]}" \
-    -PouterlockReleaseVersionCode="$SHELL_VERSION_CODE")
+  # The Android job already built and signed the APK next to the bootstrap
+  # library. Gradle here would repeat that work on the critical path.
+  if [[ -n "${SHELL_APK:-}" ]]; then
+    install -m644 "$SHELL_APK" "$OUTPUT/outerlock-shell.apk"
+  else
+    (cd android && "$OUTERLOCK_GRADLE" --no-daemon :app:assembleRelease \
+      -PouterlockBootstrapLib="$ARTIFACTS/android-bootstrap.so" \
+      "${rish_args[@]}" "${extras_args[@]}" \
+      -PouterlockReleaseVersionCode="$SHELL_VERSION_CODE")
+    build_tools="$ANDROID_HOME/build-tools/36.0.0"
+    sign_and_verify_apk "$secrets_dir/android.p12" "$cert" android/app/build/outputs/apk/release/app-release-unsigned.apk "$OUTPUT/outerlock-shell.apk"
+  fi
   build_tools="$ANDROID_HOME/build-tools/36.0.0"
-  sign_and_verify_apk "$secrets_dir/android.p12" "$cert" android/app/build/outputs/apk/release/app-release-unsigned.apk "$OUTPUT/outerlock-shell.apk"
   "$build_tools/aapt" dump badging "$OUTPUT/outerlock-shell.apk" | grep -F "package: name='dev.rycont.outerlock' versionCode='$SHELL_VERSION_CODE'"
   unzip -l "$OUTPUT/outerlock-shell.apk" | grep 'lib/arm64-v8a/libouterlock_bootstrap.so'
   unzip -l "$OUTPUT/outerlock-shell.apk" | grep -F 'assets/rish_shizuku.dex'

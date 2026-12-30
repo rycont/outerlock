@@ -287,6 +287,7 @@ mod tests {
         assert!(!Rate::NORMAL.is_emergency());
         assert!(Rate::EMERGENCY.is_emergency());
         assert!(!Rate { num: 3, den: 2 }.is_emergency());
+        assert!(!Rate { num: 1, den: 1 }.is_emergency());
         assert!(Rate { num: 4, den: 2 }.is_emergency());
     }
     #[test]
