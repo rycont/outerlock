@@ -207,7 +207,17 @@ export async function deliverFcmPolicy(storage, ports, now = Date.now()) {
     try {
         const send = await ports.sender()
         result = await send(job.priority)
-    } catch {
+    } catch (error) {
+        // A send that never happened is still an answer worth keeping: without
+        // this record a broken credential looked exactly like a queued job that
+        // nobody had tried to send yet.
+        await storage.put(LAST_ATTEMPT, {
+            at: now,
+            priority: job.priority,
+            result: 'error',
+            status: null,
+            error: String(error).slice(0, 300),
+        })
         return postpone(backoff)
     }
     if (result?.retryAfterMs) return postpone(result.retryAfterMs)
