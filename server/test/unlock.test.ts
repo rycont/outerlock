@@ -38,6 +38,16 @@ INSERT INTO entities VALUES ('vp','cli','[]');
 `)
 })
 
+describe('the switches', () => {
+    it('reads the switch the app asks about', async () => {
+        expect(
+            await call(router.featureState, undefined, { context: context() }),
+        ).toEqual({
+            features: [{ name: 'social-mode', enabled: true, updatedAt: 0 }],
+        })
+    })
+})
+
 describe('the lock', () => {
     it('locks everything when nothing is open', async () => {
         const locked = await call(router.locked, undefined, { context: context() })
