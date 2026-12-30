@@ -31,6 +31,7 @@ CREATE TABLE passkey_challenges (challenge TEXT PRIMARY KEY, kind TEXT NOT NULL,
 CREATE TABLE passkey_enrolments (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE passkey_sessions (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
 INSERT INTO ledger VALUES ('fund', 0, 3600, 'deposit', 'fixture');
+INSERT INTO feature_state VALUES ('social-mode', 1, 0);
 INSERT INTO entities VALUES ('com.android.vending','android','["phone"]');
 INSERT INTO entities VALUES ('x.com','dns','[]');
 INSERT INTO entities VALUES ('vp','cli','[]');
@@ -55,6 +56,18 @@ describe('the lock', () => {
                 { context: context() },
             ),
         ).rejects.toMatchObject({ code: 'CONFLICT' })
+    })
+
+    it('refuses to open while the social mode is off', async () => {
+        database.exec("UPDATE feature_state SET enabled = 0 WHERE name = 'social-mode'")
+        await expect(
+            call(
+                router.unlockSet,
+                { until: Date.now() + 60_000, rate: { num: 1, den: 1 } },
+                { context: context() },
+            ),
+        ).rejects.toMatchObject({ code: 'CONFLICT' })
+        database.exec("UPDATE feature_state SET enabled = 1 WHERE name = 'social-mode'")
     })
 
     it('opens everything and then reports nothing to lock', async () => {

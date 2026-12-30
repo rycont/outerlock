@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto'
 import * as valibot from 'valibot'
 import { base, owner, refuse } from '../auth.ts'
 import { db } from '../db.ts'
+import { eq } from 'drizzle-orm'
 import { balance, close, current } from '../state.ts'
+import { featureState } from '../schema.ts'
+import { SOCIAL_MODE } from '../features.ts'
 import { sessions } from '../schema.ts'
 import { notify } from '../push.ts'
 import { sync } from '../nextdns.ts'
@@ -46,6 +49,13 @@ export const unlockSet = base
             context.ctx.waitUntil(sync(context.env))
             return { locked: true, relockAt: null }
         }
+        // Opening is what the social mode exists to allow; closing never is.
+        const mode = await store
+            .select()
+            .from(featureState)
+            .where(eq(featureState.name, SOCIAL_MODE))
+            .get()
+        if (mode?.enabled !== 1) refuse('CONFLICT', 'social_mode_off')
         if (open) await close(store, open, now)
         const rate = input.rate ?? { num: 1, den: 1 }
         // Opening costs the balance; it cannot be spent into the negative.
