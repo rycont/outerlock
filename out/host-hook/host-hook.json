@@ -1,0 +1,1 @@
+{"app_id": "dev.rycont.Outerlock", "artifact": "outerlockexec.so", "elf_class": "ELF64", "flatpak_arch": "x86_64", "flatpak_branch": "master", "host_libc": "glibc", "min_glibc": "2.33", "sha256": "aec55c3832e27123c067930c82c9e04eb90553ceeddcd0322fd4d6c096d3c812", "source_commit": "885489931589fe76cc2abf49e1194f5add5f7b2e"}

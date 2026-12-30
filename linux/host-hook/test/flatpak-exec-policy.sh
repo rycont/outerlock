@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run only subprocess fixtures; never change any user or system preload setting.
 set -euo pipefail
-repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 root="$work/home/.var/app/dev.rycont.Outerlock/data/outerlock-policy"

@@ -29,11 +29,11 @@ modules:
       - appstreamcli compose --no-net --prefix=/app --origin=dev.rycont.Outerlock --data-dir=/app/share/app-info/xmls --icons-dir=/app/share/app-info/icons/flatpak /
     sources:
       - type: file
-        path: ../out/flatpak-image/outerlock
+        path: ../../out/flatpak-image/outerlock
       - type: file
-        path: ../out/host-hook/outerlockexec.so
+        path: ../../out/host-hook/outerlockexec.so
       - type: file
-        path: ../out/host-hook/host-hook.json
+        path: ../../out/host-hook/host-hook.json
       - type: file
         path: outerlock
         dest-filename: wrapper
@@ -42,6 +42,6 @@ modules:
       - type: file
         path: dev.rycont.Outerlock.svg
       - type: file
-        path: ../out/flatpak-release-metadata/dev.rycont.Outerlock.metainfo.xml
+        path: ../../out/flatpak-release-metadata/dev.rycont.Outerlock.metainfo.xml
       - type: file
-        path: ../out/flatpak-release-metadata/release-version.txt
+        path: ../../out/flatpak-release-metadata/release-version.txt

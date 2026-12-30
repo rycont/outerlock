@@ -2,7 +2,7 @@
 # Build inert host payload. Never load or install it on the build host.
 set -euo pipefail
 export LC_ALL=C
-repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 target=${1:?absolute output directory required}
 [[ "$target" = /* ]]
 source_sha=${2:?full reviewed source SHA required}
