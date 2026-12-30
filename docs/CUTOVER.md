@@ -68,6 +68,27 @@ Order:
    The build token comes from `cf builds tokens list` (one exists:
    `609af242-81d1-41ae-b4d3-e7073dd448bb`); `cf builds tokens create` mints a
    fresh one if it should be per-project. No dashboard step is needed for it.
+
+   `npm run deploy` runs the migrations too, and the build token Workers Builds
+   mints for itself carries no D1 scope. So the trigger also needs
+   `CLOUDFLARE_API_TOKEN` with Workers Scripts Write and D1 Write, made with:
+
+       cf accounts tokens create --name outerlock-deploy \
+         --policies '[{"effect":"allow",
+           "permission_groups":[{"id":"e086da7e2179491d91ee5f35b3ca210a"},
+                                {"id":"09b2857d1c31407795e75e3fed8617a1"}],
+           "resources":{"com.cloudflare.api.account.151c47aea09345bea53fef9648b8b958":"*"}}]'
+
+   (`e086da7e…` is Workers Scripts Write, `09b2857d…` is D1 Write.) Put the
+   returned value into the build configuration's environment as
+   `CLOUDFLARE_API_TOKEN`, together with
+   `CLOUDFLARE_ACCOUNT_ID=151c47aea09345bea53fef9648b8b958`, and set
+   `NEXTDNS_API_KEY`, `FCM_SERVICE_ACCOUNT`, `PASSKEY_ORIGIN` and
+   `ENROL_SECRET` the same way.
+
+**Push freeze.** Between step 2 and step 5 nobody pushes to `main` except the
+agent running this runbook. Any push in that window deploys the new server onto
+a database that has not been migrated yet.
 3. Run the D1 migration (section 3) with the `cf` CLI login from the NAS
    (`cf d1 query`); its OAuth scopes include `d1: write` and
    `workers-scripts: write`, so no separate token is needed. `cf accounts tokens`
