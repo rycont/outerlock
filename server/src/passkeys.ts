@@ -15,6 +15,8 @@ import {
 } from './schema.ts'
 
 const CHALLENGE_TTL = 5 * 60_000
+/** An enrolment link is typed in on a phone, so it gets half an hour. */
+const ENROLMENT_TTL = 30 * 60_000
 const SESSION_TTL = 30 * 24 * 3_600_000
 const ORIGIN = (env: Env) => new URL(env.PASSKEY_ORIGIN).origin
 const RP_ID = (env: Env) => new URL(env.PASSKEY_ORIGIN).hostname
@@ -61,7 +63,7 @@ export async function mintEnrolment(env: Env) {
     const token = bytes(crypto.getRandomValues(new Uint8Array(32)))
     await db(env)
         .insert(passkeyEnrolments)
-        .values({ token, expiresAt: Date.now() + 10 * 60_000 })
+        .values({ token, expiresAt: Date.now() + ENROLMENT_TTL })
     return json({ registrationToken: token })
 }
 
