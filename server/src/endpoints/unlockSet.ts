@@ -65,7 +65,9 @@ export const unlockSet = base
         // raise it silently: 1x is the social rate and needs the mode on, 2x is the
         // emergency unlock in settings, 0 is a free window.
         const rate = input.rate ?? { num: 1, den: 1 }
-        const emergency = rate.den > 0 && rate.num === 2 * rate.den
+        // A stated rate is a fraction of the seconds; it has to be one.
+        if (rate.den <= 0 || rate.num < 0) refuse('BAD_REQUEST', 'invalid_rate')
+        const emergency = rate.num === 2 * rate.den
         const free = rate.num === 0
         if (input.rate && !emergency && !free && !social)
             refuse('CONFLICT', 'rate_changed')
