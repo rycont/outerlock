@@ -63,7 +63,7 @@ describe('the lock', () => {
         await expect(
             call(
                 router.unlockSet,
-                { until: Date.now() + 3_600_000, rate: { num: 2, den: 1 } },
+                { until: Date.now() + 7_200_000, rate: { num: 1, den: 1 } },
                 { context: context() },
             ),
         ).rejects.toMatchObject({ code: 'CONFLICT' })
@@ -181,4 +181,21 @@ describe('the lock', () => {
         expect(first.balanceSeconds).toBe(before.balanceSeconds + 300)
         expect(again.balanceSeconds).toBe(first.balanceSeconds)
     })
+
+    it('opens the emergency unlock past the balance and books it negative', async () => {
+        const until = Date.now() + 3_600_000
+        const opened = await call(
+            router.unlockSet,
+            { until, rate: { num: 2, den: 1 } },
+            { context: context() },
+        )
+        expect(opened).toEqual({ locked: false, relockAt: until })
+        // An hour of the double rate costs more than the fixture holds; the close
+        // books what was open and leaves the balance below zero.
+        database.prepare('UPDATE sessions SET starts_at = starts_at - 3_600_000').run()
+        await call(router.unlockSet, { until: 0 }, { context: context() })
+        const after = await call(router.balanceView, undefined, { context: context() })
+        expect(after.balanceSeconds).toBeLessThan(0)
+    })
+
 })

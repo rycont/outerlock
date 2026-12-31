@@ -67,10 +67,12 @@ export const unlockSet = base
         const wildcard = wanted.length === 0
         // A free window opens what it names; it never opens everything.
         if (rate.num === 0 && wildcard) refuse('BAD_REQUEST', 'invalid_rate')
-        // Opening costs the balance; it cannot be spent into the negative.
+        // Opening costs the balance; it cannot be spent into the negative. The
+        // emergency unlock is the exception: it is charged double and may take the
+        // balance below zero, because it is the way out when nothing is left.
         const seconds = Math.floor((input.until - now) / 1000)
         const cost = Math.floor((seconds * rate.num) / rate.den)
-        if (cost > (await balance(store)))
+        if (rate.num !== 2 * rate.den && cost > (await balance(store)))
             refuse('CONFLICT', 'insufficient_balance')
         const id = randomUUID()
         if (!wildcard) {
