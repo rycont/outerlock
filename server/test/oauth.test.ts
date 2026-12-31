@@ -107,7 +107,14 @@ describe('the owner approves with the passkey session', () => {
             env,
         )
         expect(response.status).toBe(200)
-        expect(await response.text()).toContain('/auth/passkeys?return=')
+        const text = await response.text()
+        const href = (text.match(/href="([^"]+)"/) ?? [])[1] ?? ''
+        expect(href.startsWith('/auth/passkeys?return=')).toBe(true)
+        // The return path comes back with its own separators intact.
+        const back = decodeURIComponent(href.slice('/auth/passkeys?return='.length))
+        expect(back).toContain('client_id=')
+        expect(back).toContain('&redirect_uri=')
+        expect(back).not.toContain('&amp;')
     })
 
     it('issues a code the token endpoint exchanges, and the token reads the ledger', async () => {

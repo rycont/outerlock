@@ -260,9 +260,10 @@ export async function authorize(request: Request, env: Env) {
         .join('\n')
 
     if (!approved) {
-        const back = escape(
-            `${url.pathname}${url.search.length > 0 ? url.search : ''}`,
-        )
+        // The return path keeps its own separators; it is URL-encoded once for
+        // the link, never HTML-escaped first, or the browser comes back with
+        // &amp; where & belongs and the authorize request is malformed.
+        const back = `${url.pathname}${url.search}`
         return html(`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -270,7 +271,7 @@ export async function authorize(request: Request, env: Env) {
 <body style="font: 16px/1.6 system-ui, sans-serif; max-width: 32rem; margin: 4rem auto; padding: 0 1rem">
 <h1 style="font-size: 1.25rem">${escape(client.name)}이(가) 접근을 요청했어요</h1>
 <p>허용하려면 먼저 패스키로 로그인해 주세요.</p>
-<p><a href="/auth/passkeys?return=${encodeURIComponent(back)}">패스키로 로그인</a></p>
+<p><a href="/auth/passkeys?return=${escape(encodeURIComponent(back))}">패스키로 로그인</a></p>
 </body>`)
     }
 
