@@ -220,57 +220,75 @@ fn package_names(env: &mut JNIEnv, slice: &JObject) -> Result<Vec<String>, Strin
     Ok(names)
 }
 
-/// 패키지가 이 유저에 설치돼 있는지. getApplicationInfo는 flags 타입이 버전마다 다르다.
-fn is_installed(env: &mut JNIEnv, pm: &JObject, package: &str) -> bool {
-    let name = match env.new_string(package) {
-        Ok(name) => name,
-        Err(_) => return false,
-    };
+/// ApplicationInfo.FLAG_SUSPENDED: set while the package is suspended for the user.
+const FLAG_SUSPENDED: i32 = 0x4000_0000;
+
+/// 패키지 하나의 사실: 설치됨, 서스펜드됨. 읽지 못한 것은 오류다. 여기서 false로
+/// 뭉개면 아무것도 풀지 않고 성공했다고 보고하게 된다(실제로 그렇게 났다).
+fn facts(env: &mut JNIEnv, pm: &JObject, package: &str) -> Result<(bool, bool), String> {
+    let name = env.new_string(package).map_err(|e| format!("name: {e}"))?;
     let long_call = env.call_method(
         pm,
         "getApplicationInfo",
         "(Ljava/lang/String;JI)Landroid/content/pm/ApplicationInfo;",
         &[JValue::Object(&name), JValue::Long(0), JValue::Int(0)],
     );
-    match long_call {
-        Ok(value) => value.l().map(|info| !info.is_null()).unwrap_or(false),
+    let info = match long_call {
+        Ok(value) => value.l(),
         Err(_) => {
             clear(env);
-            let int_call = env.call_method(
+            env.call_method(
                 pm,
                 "getApplicationInfo",
                 "(Ljava/lang/String;II)Landroid/content/pm/ApplicationInfo;",
                 &[JValue::Object(&name), JValue::Int(0), JValue::Int(0)],
-            );
-            match int_call {
-                Ok(value) => value.l().map(|info| !info.is_null()).unwrap_or(false),
+            )
+            .and_then(|value| value.l())
+        }
+    };
+    let info = match info {
+        Ok(info) => info,
+        Err(_) => {
+            let detail = thrown(env).unwrap_or_else(|| "getApplicationInfo".to_string());
+            clear(env);
+            // NameNotFoundException is the one answer that means "not installed".
+            if detail.contains("NameNotFoundException") {
+                return Ok((false, false));
+            }
+            return Err(format!("getApplicationInfo {package}: {detail}"));
+        }
+    };
+    if info.is_null() {
+        return Ok((false, false));
+    }
+    // The flags carry the suspended bit, so one read answers both questions.
+    let flags = env
+        .get_field(&info, "flags", "I")
+        .and_then(|value| value.i())
+        .ok();
+    let suspended = match flags {
+        Some(flags) => flags & FLAG_SUSPENDED != 0,
+        None => {
+            clear(env);
+            match env.call_method(
+                pm,
+                "isPackageSuspendedForUser",
+                "(Ljava/lang/String;I)Z",
+                &[JValue::Object(&name), JValue::Int(0)],
+            ) {
+                Ok(value) => value
+                    .z()
+                    .map_err(|e| format!("isPackageSuspendedForUser {package}: {e}"))?,
                 Err(_) => {
+                    let detail = thrown(env)
+                        .unwrap_or_else(|| "isPackageSuspendedForUser".to_string());
                     clear(env);
-                    false
+                    return Err(format!("isPackageSuspendedForUser {package}: {detail}"));
                 }
             }
         }
-    }
-}
-
-fn suspended(env: &mut JNIEnv, pm: &JObject, package: &str) -> bool {
-    let name = match env.new_string(package) {
-        Ok(name) => name,
-        Err(_) => return false,
     };
-    let value = env.call_method(
-        pm,
-        "isPackageSuspendedForUser",
-        "(Ljava/lang/String;I)Z",
-        &[JValue::Object(&name), JValue::Int(0)],
-    );
-    match value {
-        Ok(value) => value.z().unwrap_or(false),
-        Err(_) => {
-            clear(env);
-            false
-        }
-    }
+    Ok((true, suspended))
 }
 
 fn enabled_setting(env: &mut JNIEnv, pm: &JObject, package: &str) -> i32 {
@@ -398,9 +416,11 @@ fn handle(env: &mut JNIEnv, request: Request) -> Result<Reply, String> {
             log_hidden_api(env, &pm);
             let mut states = Vec::with_capacity(packages.len());
             for package in packages {
-                let is_installed = is_installed(env, &pm, &package);
+                // A read that fails fails the whole reply: the caller must never
+                // plan an apply from a state it could not read.
+                let (is_installed, is_suspended) = facts(env, &pm, &package)?;
                 states.push(PackageState {
-                    suspended: is_installed && suspended(env, &pm, &package),
+                    suspended: is_suspended,
                     enabled: if is_installed { enabled_setting(env, &pm, &package) } else { -1 },
                     installed: is_installed,
                     name: package,

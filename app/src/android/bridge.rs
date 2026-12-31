@@ -436,30 +436,66 @@ impl Phone {
                 }
             }
         }
-        // The device decides whether the apply worked: re-read the packages we
-        // just changed and fail loudly when it does not agree.
-        if !suspend.is_empty() || !unsuspend.is_empty() {
-            let after = self.service_reply(&Request::State { packages: asked })?;
-            let now_suspended: BTreeSet<String> = after
-                .packages
+        // The device decides whether the apply worked, so it is re-read every
+        // time, whether or not the plan had anything to change. An apply that
+        // released nothing while reporting success is the failure this catches:
+        // the earlier version skipped this check when the plan came out empty,
+        // which is exactly what a misread state produces.
+        let after = self.service_reply(&Request::State { packages: asked })?;
+        if !after.ok {
+            return Err(after
+                .error
+                .unwrap_or_else(|| crate::android::shizuku::APPLY_FAILED.to_string()));
+        }
+        let now_suspended: BTreeSet<String> = after
+            .packages
+            .iter()
+            .filter(|entry| entry.installed && entry.suspended)
+            .map(|entry| entry.name.clone())
+            .collect();
+        // The store is enforced by its enabled state, not by suspension.
+        let wanted: BTreeSet<String> = packages
+            .iter()
+            .filter(|name| installed.contains(*name))
+            .filter(|name| *name != crate::lock_plan::PLAY_STORE)
+            .cloned()
+            .collect();
+        // A package the package manager refuses must not fail the rest: they are
+        // already applied, and the refusal is reported on its own.
+        let wrong = wanted
+            .iter()
+            .any(|name| !failed.contains(name) && !now_suspended.contains(name))
+            || now_suspended
                 .iter()
-                .filter(|entry| entry.installed && entry.suspended)
-                .map(|entry| entry.name.clone())
-                .collect();
-            // A package the package manager refuses must not fail the rest: they
-            // are already applied, and the refusal is reported on its own.
-            // Everything wanted is down, and nothing else is left down: an apply
-            // that releases nothing while reporting success is the failure this
-            // checks for.
-            let wrong = !after.ok
-                || suspend
-                    .iter()
-                    .any(|name| !failed.contains(name) && !now_suspended.contains(name))
-                || now_suspended
-                    .iter()
-                    .any(|name| !failed.contains(name) && !packages.contains(name));
-            if wrong {
-                return Err(crate::android::shizuku::APPLY_FAILED.to_string());
+                .any(|name| !failed.contains(name) && !wanted.contains(name));
+        if wrong {
+            crate::alog!(
+                "apply: state disagrees wanted={} suspended={}",
+                wanted.len(),
+                now_suspended.len()
+            );
+            return Err(crate::android::shizuku::APPLY_FAILED.to_string());
+        }
+        if let Some(store) = after
+            .packages
+            .iter()
+            .find(|entry| entry.name == crate::lock_plan::PLAY_STORE)
+            && store.installed
+        {
+            let wanted = packages.contains(crate::lock_plan::PLAY_STORE);
+            let agrees = if wanted {
+                store.suspended || store.enabled == 3
+            } else {
+                !store.suspended && store.enabled != 3
+            };
+            if !agrees {
+                crate::alog!(
+                    "apply: store disagrees wanted={} suspended={} enabled={}",
+                    wanted,
+                    store.suspended,
+                    store.enabled
+                );
+                return Ok(Some(crate::android::shizuku::STORE_FAILED));
             }
         }
         if !failed.is_empty() {
