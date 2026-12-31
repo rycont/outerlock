@@ -30,7 +30,7 @@ describe('logout', () => {
 })
 
 describe('enrolment', () => {
-    it('mints a single-use token that dies after ten minutes', async () => {
+    it('mints a single-use token that dies after half an hour', async () => {
         const { env: bound, database } = env()
         const response = await mintEnrolment(bound)
         const { registrationToken } = (await response.json()) as any
@@ -38,7 +38,7 @@ describe('enrolment', () => {
         const row = database
             .prepare('SELECT expires_at FROM passkey_enrolments WHERE token = ?')
             .get(registrationToken) as any
-        expect(row.expires_at - Date.now()).toBeLessThanOrEqual(10 * 60_000)
-        expect(row.expires_at - Date.now()).toBeGreaterThan(9 * 60_000)
+        expect(row.expires_at - Date.now()).toBeLessThanOrEqual(30 * 60_000)
+        expect(row.expires_at - Date.now()).toBeGreaterThan(29 * 60_000)
     })
 })
