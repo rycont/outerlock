@@ -63,6 +63,11 @@ export async function receiveMail(
         command?: string
         [key: string]: unknown
     }
+    // One delivery is one entry: a retried message carries the same Message-ID,
+    // so the ledger write can recognise it and stay idempotent.
+    const messageId = message.headers.get('message-id')?.trim()
+    if (name === 'balanceAppend' && messageId && input.operation === undefined)
+        input.operation = 'mail:' + messageId
     const procedure = name ? router[name] : undefined
     if (!procedure) {
         await message.reply({

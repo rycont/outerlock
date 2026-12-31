@@ -19,7 +19,7 @@ CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at 
  closed_at INTEGER, rate_num INTEGER NOT NULL, rate_den INTEGER NOT NULL, wildcard INTEGER NOT NULL) STRICT;
 CREATE TABLE session_targets (session_id TEXT NOT NULL, entity_name TEXT NOT NULL, PRIMARY KEY(session_id, entity_name)) STRICT;
 CREATE TABLE ledger (id TEXT PRIMARY KEY, at INTEGER NOT NULL, delta_seconds INTEGER NOT NULL,
- kind TEXT NOT NULL, reason TEXT NOT NULL) STRICT;
+ kind TEXT NOT NULL, reason TEXT NOT NULL, operation TEXT UNIQUE) STRICT;
 CREATE TABLE devices (id TEXT PRIMARY KEY, platform TEXT NOT NULL, token TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE feature_state (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT;
 INSERT INTO entities VALUES ('x.com','dns','[]');
@@ -62,7 +62,7 @@ describe('the schedules', () => {
 
     it('takes a tenth of the balance at midnight', async () => {
         database.exec("DELETE FROM ledger")
-        database.prepare('INSERT INTO ledger VALUES (?,?,?,?,?)').run('seed', Date.now(), 1000, 'deposit', 'seed')
+        database.prepare('INSERT INTO ledger (id, at, delta_seconds, kind, reason) VALUES (?,?,?,?,?)').run('seed', Date.now(), 1000, 'deposit', 'seed')
         await decay(env)
         const entries = rows('SELECT id, delta_seconds, kind FROM ledger ORDER BY id')
         expect(entries.some((row) => row.kind === 'decay' && row.delta_seconds === -100)).toBe(true)
@@ -70,7 +70,7 @@ describe('the schedules', () => {
 
     it('does not decay a balance that is already gone', async () => {
         database.exec('DELETE FROM ledger')
-        database.prepare('INSERT INTO ledger VALUES (?,?,?,?,?)').run('spent', Date.now(), -5, 'withdraw', 'spent')
+        database.prepare('INSERT INTO ledger (id, at, delta_seconds, kind, reason) VALUES (?,?,?,?,?)').run('spent', Date.now(), -5, 'withdraw', 'spent')
         await decay(env)
         expect(rows('SELECT count(*) AS n FROM ledger')[0].n).toBe(1)
     })

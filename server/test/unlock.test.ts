@@ -24,14 +24,14 @@ CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at 
  closed_at INTEGER, rate_num INTEGER NOT NULL, rate_den INTEGER NOT NULL, wildcard INTEGER NOT NULL) STRICT;
 CREATE TABLE session_targets (session_id TEXT NOT NULL, entity_name TEXT NOT NULL, PRIMARY KEY(session_id, entity_name)) STRICT;
 CREATE TABLE ledger (id TEXT PRIMARY KEY, at INTEGER NOT NULL, delta_seconds INTEGER NOT NULL,
- kind TEXT NOT NULL, reason TEXT NOT NULL) STRICT;
+ kind TEXT NOT NULL, reason TEXT NOT NULL, operation TEXT UNIQUE) STRICT;
 CREATE TABLE devices (id TEXT PRIMARY KEY, platform TEXT NOT NULL, token TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE feature_state (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE passkey_credentials (id TEXT PRIMARY KEY, public_key TEXT NOT NULL, counter INTEGER NOT NULL, created_at INTEGER NOT NULL) STRICT;
 CREATE TABLE passkey_challenges (challenge TEXT PRIMARY KEY, kind TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE passkey_enrolments (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE passkey_sessions (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
-INSERT INTO ledger VALUES ('fund', 0, 3600, 'deposit', 'fixture');
+INSERT INTO ledger (id, at, delta_seconds, kind, reason) VALUES ('fund', 0, 3600, 'deposit', 'fixture');
 INSERT INTO feature_state VALUES ('social-mode', 1, 0);
 INSERT INTO entities VALUES ('com.android.vending','android','["phone"]');
 INSERT INTO entities VALUES ('x.com','dns','[]');
@@ -136,5 +136,23 @@ describe('the lock', () => {
             { context: context() },
         )
         expect(after.balanceSeconds).toBe(before.balanceSeconds + 600)
+    })
+
+    it('books one entry when the same operation arrives twice', async () => {
+        const before = await call(router.balanceView, undefined, { context: context() })
+        const first = await call(
+            router.balanceAppend,
+            { deltaSeconds: 300, reason: 'anki', operation: 'test-op-0001' },
+            { context: context() },
+        )
+        const again = await call(
+            router.balanceAppend,
+            { deltaSeconds: 300, reason: 'anki', operation: 'test-op-0001' },
+            { context: context() },
+        )
+        expect(first.applied).toBe(true)
+        expect(again.applied).toBe(false)
+        expect(first.balanceSeconds).toBe(before.balanceSeconds + 300)
+        expect(again.balanceSeconds).toBe(first.balanceSeconds)
     })
 })

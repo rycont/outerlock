@@ -17,6 +17,7 @@ const mail = (
         from?: string
         to?: string
         date?: string
+        messageId?: string
     } = {},
 ) => {
     const authResults =
@@ -25,7 +26,7 @@ const mail = (
         `Authentication-Results: ${authResults}`,
         `From: <${options.from ?? ALLOWED}>`,
         `Date: ${options.date ?? new Date().toUTCString()}`,
-        'Message-ID: <fixture@example.invalid>',
+        `Message-ID: <${options.messageId ?? 'fixture'}@example.invalid>`,
         'Content-Type: application/json',
         '',
         JSON.stringify(body),
@@ -33,7 +34,7 @@ const mail = (
     const headers = new Headers({
         from: options.from ?? ALLOWED,
         date: options.date ?? new Date().toUTCString(),
-        'message-id': '<fixture@example.invalid>',
+        'message-id': `<${options.messageId ?? 'fixture'}@example.invalid>`,
     })
     return {
         to: options.to ?? COMMANDS,
@@ -63,7 +64,7 @@ CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at 
  closed_at INTEGER, rate_num INTEGER NOT NULL, rate_den INTEGER NOT NULL, wildcard INTEGER NOT NULL) STRICT;
 CREATE TABLE session_targets (session_id TEXT NOT NULL, entity_name TEXT NOT NULL, PRIMARY KEY(session_id, entity_name)) STRICT;
 CREATE TABLE ledger (id TEXT PRIMARY KEY, at INTEGER NOT NULL, delta_seconds INTEGER NOT NULL,
- kind TEXT NOT NULL, reason TEXT NOT NULL) STRICT;
+ kind TEXT NOT NULL, reason TEXT NOT NULL, operation TEXT UNIQUE) STRICT;
 CREATE TABLE devices (id TEXT PRIMARY KEY, platform TEXT NOT NULL, token TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE feature_state (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE passkey_credentials (id TEXT PRIMARY KEY, public_key TEXT NOT NULL, counter INTEGER NOT NULL, created_at INTEGER NOT NULL) STRICT;
@@ -81,6 +82,19 @@ const send = async (message: any) => {
 }
 
 describe('mail', () => {
+    it('books one entry when the same message is delivered twice', async () => {
+        const body = { command: 'balanceAppend', deltaSeconds: 600, reason: 'anki' }
+        const first = JSON.parse(
+            (await send(mail(body, { messageId: 'retry-1' }))).text,
+        )
+        const second = JSON.parse(
+            (await send(mail(body, { messageId: 'retry-1' }))).text,
+        )
+        expect(first.applied).toBe(true)
+        expect(second.applied).toBe(false)
+        expect(second.balanceSeconds).toBe(first.balanceSeconds)
+    })
+
     it('answers with the procedure result', async () => {
         const reply = await send(mail({ command: 'locked' }))
         expect(reply.from).toBe(COMMANDS)

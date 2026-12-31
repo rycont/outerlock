@@ -35,6 +35,10 @@ export const ledger = sqliteTable('ledger', {
     deltaSeconds: integer('delta_seconds').notNull(),
     kind: text('kind').notNull(),
     reason: text('reason').notNull(),
+    // A caller-supplied id that makes the entry idempotent: a delivery retried
+    // with the same operation writes one row, not two. Old rows keep NULL, and
+    // SQLite lets any number of NULLs share a unique index.
+    operation: text('operation').unique(),
 })
 
 export const devices = sqliteTable('devices', {

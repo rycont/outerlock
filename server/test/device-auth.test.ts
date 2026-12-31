@@ -34,11 +34,11 @@ CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at 
  closed_at INTEGER, rate_num INTEGER NOT NULL, rate_den INTEGER NOT NULL, wildcard INTEGER NOT NULL) STRICT;
 CREATE TABLE session_targets (session_id TEXT NOT NULL, entity_name TEXT NOT NULL, PRIMARY KEY(session_id, entity_name)) STRICT;
 CREATE TABLE ledger (id TEXT PRIMARY KEY, at INTEGER NOT NULL, delta_seconds INTEGER NOT NULL,
- kind TEXT NOT NULL, reason TEXT NOT NULL) STRICT;
+ kind TEXT NOT NULL, reason TEXT NOT NULL, operation TEXT UNIQUE) STRICT;
 CREATE TABLE devices (id TEXT PRIMARY KEY, platform TEXT NOT NULL, token TEXT NOT NULL,
  secret TEXT, updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE feature_state (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT;
-INSERT INTO ledger VALUES ('fund', 0, 3600, 'deposit', 'fixture');
+INSERT INTO ledger (id, at, delta_seconds, kind, reason) VALUES ('fund', 0, 3600, 'deposit', 'fixture');
 INSERT INTO feature_state VALUES ('social-mode', 1, 0);
 INSERT INTO devices VALUES ('dev_1','android','fcm-fixture-token-0001','${SECRET}',0);
 INSERT INTO entities VALUES ('com.android.vending','android','["phone"]');
