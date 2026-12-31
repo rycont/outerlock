@@ -80,7 +80,6 @@ struct Controller {
     /// The server pushed a lock change: the next refetch answers it with a
     /// notification built from the response, never from the timer.
     push_pending: bool,
-    rate: crate::model::Rate,
     auth_missing: bool,
     /// What the open window covers, as the server last named it. The apply needs
     /// it to release what the previous lock put down.
@@ -118,7 +117,6 @@ fn run_with_api(
             auth_tx,
             next_sync: Instant::now(),
             push_pending: false,
-            rate: crate::model::Rate::EMERGENCY,
             auth_missing: false,
             open_packages: std::collections::BTreeSet::new(),
             catalog_packages: std::collections::BTreeSet::new(),
@@ -276,7 +274,9 @@ impl Controller {
                             self.bad_minutes();
                             return Ok(());
                         };
-                        let rate = if self.view.social { crate::model::Rate::NORMAL } else { self.rate };
+                        // 사회적상황모드는 화면을 고르는 상태일 뿐 요금을 정하지 않는다.
+                        // 이 해제는 평소의 1배 해제다.
+                        let rate = crate::model::Rate::NORMAL;
                         // Nothing ticked means the whole catalog, which is what the
                         // button meant before there was a picker.
                         let targets: Vec<String> = self.chosen.iter().cloned().collect();
@@ -292,8 +292,10 @@ impl Controller {
                 return Ok(());
             }
             Command::SocialOff => {
-                        // 서버가 플래그를 끄고 그 모드가 연 세션만 닫는다. 앱은 잠그지 않는다.
+                        // 서버는 스위치를 보관할 뿐 그 뜻을 모른다. 모드를 끄는 쪽이
+                        // 그 모드가 연 창도 닫는다.
                         self.api.feature_off(token, SOCIAL_MODE)?;
+                        let _ = self.api.lock_now(token);
                     }
                     Command::Emergency(minutes) => {
                         let Some(minutes) = duration_minutes(&minutes) else {
@@ -418,6 +420,8 @@ impl Controller {
             return;
         }
         self.view.signed_in = true;
+        // 긴급 해제는 서버의 견적과 무관하게 언제나 열 수 있는 2배 해제다.
+        self.view.emergency = true;
         // A balance that never arrives leaves the screen saying it is still
         // checking, so a failed read has to say so instead.
         match self
@@ -461,8 +465,9 @@ impl Controller {
             self.view.open_active = false;
             self.view.open_targets.clear();
             self.open_packages = view.open.android_targets().map(str::to_string).collect();
-            self.rate = view.rate;
-            self.view.emergency = view.rate.is_emergency();
+            // 긴급 해제는 언제나 쓸 수 있고, 지금 열려 있는 창이 긴급한 것인지는
+            // 열린 창의 요율이 말한다.
+            self.view.emergency_active = view.rate.is_emergency();
             if let Some((until, remaining, labels)) = view.open.active(self.platform.is_phone(), |p| {
                 self.platform.application_label(p)
             })

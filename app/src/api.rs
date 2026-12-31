@@ -409,7 +409,6 @@ impl Api {
         #[derive(Deserialize)]
         struct Reply {
             locked: bool,
-            changed: bool,
         }
         // 서버 시계가 조금 앞서도 "미래 아님"이 되도록 1초 과거로 보낸다.
         let until = now_ms().ok_or(Error::Store)?.saturating_sub(1_000);
@@ -420,7 +419,9 @@ impl Api {
             .header("accept", "application/json")
             .header("authorization", header.as_str())
             .header("cache-control", "no-cache")
-            .send_json(json!({"until": until, "rate": 1}))
+            // Closing states no price: the server books only the seconds the
+            // window was actually open.
+            .send_json(json!({ "until": until }))
             .map_err(|_| Error::Network)?;
         let status = response.status().as_u16();
         let raw = response
@@ -433,7 +434,7 @@ impl Api {
         if !reply.locked {
             return Err(Error::Malformed);
         }
-        Ok(reply.changed)
+        Ok(true)
     }
     fn post_public(
         &self,
@@ -647,7 +648,7 @@ mod lock_tests {
 
     #[test]
     fn lock_now_posts_an_end_time_that_is_not_in_the_future() {
-        let (url, requests) = once("200 OK", r#"{"locked":true,"changed":true}"#);
+        let (url, requests) = once("200 OK", r#"{"locked":true,"relockAt":null}"#);
         let api = Api::with_timeout(Duration::from_secs(2));
         assert!(api.lock_now_at(&format!("{url}/unlock"), &token()).unwrap());
         let (line, headers, body) = requests.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -658,14 +659,14 @@ mod lock_tests {
         );
         assert!(!headers.contains_key("if-match"));
         let sent: Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(sent["rate"], 1);
+        assert!(sent.get("rate").is_none());
         let until = sent["until"].as_u64().unwrap();
         assert!(until < now_ms().unwrap());
     }
 
     #[test]
     fn lock_now_refuses_a_reply_that_is_not_locked() {
-        let (url, _requests) = once("200 OK", r#"{"locked":false,"changed":false}"#);
+        let (url, _requests) = once("200 OK", r#"{"locked":false,"relockAt":null}"#);
         let api = Api::with_timeout(Duration::from_secs(2));
         assert!(matches!(
             api.lock_now_at(&format!("{url}/unlock"), &token()),
