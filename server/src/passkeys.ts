@@ -20,6 +20,15 @@ const ENROLMENT_TTL = 30 * 60_000
 const SESSION_TTL = 30 * 24 * 3_600_000
 const ORIGIN = (env: Env) => new URL(env.PASSKEY_ORIGIN).origin
 const RP_ID = (env: Env) => new URL(env.PASSKEY_ORIGIN).hostname
+// The app is not a browser: Android Credential Manager signs over the app's
+// signing certificate instead of the https origin. The value is
+// base64url(sha256(DER certificate)) for the certificate in
+// app/android/apk-signing-cert.pem (50:D3:FC:A1:1F:AE:B1:45:90:08:21:EF:77:01:
+// F0:1F:D1:9F:66:2E:4A:40:4B:93:BD:84:24:DE:80:E9:BB:16), which is the same
+// certificate assetlinks.json publishes.
+const ANDROID_ORIGIN =
+    'android:apk-key-hash:UNP8oR-usUWQCCHvdwHwH9GfZi5KQEuTvYQk3oDpuxY'
+const EXPECTED_ORIGINS = (env: Env) => [ORIGIN(env), ANDROID_ORIGIN]
 
 const bytes = (value: Uint8Array) =>
     btoa(String.fromCharCode(...value))
@@ -128,7 +137,7 @@ export async function registrationVerify(request: Request, env: Env) {
     const verification = await verifyRegistrationResponse({
         response,
         expectedChallenge: pending.challenge,
-        expectedOrigin: ORIGIN(env),
+        expectedOrigin: EXPECTED_ORIGINS(env),
         expectedRPID: RP_ID(env),
     })
     if (!verification.verified || !verification.registrationInfo)
@@ -184,7 +193,7 @@ export async function authenticationVerify(request: Request, env: Env) {
     const verification = await verifyAuthenticationResponse({
         response,
         expectedChallenge: pending.challenge,
-        expectedOrigin: ORIGIN(env),
+        expectedOrigin: EXPECTED_ORIGINS(env),
         expectedRPID: RP_ID(env),
         credential: {
             id: credential.id,
