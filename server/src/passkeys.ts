@@ -232,18 +232,42 @@ export async function logout(request: Request, env: Env) {
 /** The page the phone opens to sign in. */
 export const page = () => `<!doctype html>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>outerlock</title>
 <body>
 <button id="login">로그인</button>
 <button id="register">등록</button>
 <button id="logout">로그아웃</button>
+<p id="status" style="font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap"></p>
 <script type="module">
+const status = document.querySelector('#status')
+const say = (text) => { status.textContent = text }
+const reason = (error) => {
+  if (!error) return '알 수 없는 오류'
+  return (error.name || 'Error') + ': ' + (error.message || String(error))
+}
+const guard = (label, run) => async () => {
+  say(label + ' 중')
+  try {
+    say(await run())
+  } catch (error) {
+    say(label + ' 실패 / ' + reason(error))
+    console.error(label, error)
+  }
+}
+const failure = async (what, response) => {
+  let body = ''
+  try { body = await response.text() } catch (error) { body = reason(error) }
+  return what + ' HTTP ' + response.status + ' ' + body.slice(0, 200)
+}
 const fromBase64url = (value) => Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')), (c) => c.charCodeAt(0))
 const toBase64url = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')
-document.querySelector('#register').onclick = async () => {
+document.querySelector('#register').onclick = guard('등록', async () => {
   const token = new URLSearchParams(location.hash.slice(1)).get('token')
-  if (!token) { document.body.textContent = '등록 링크가 필요합니다'; return }
-  const options = await (await fetch('/auth/passkeys/register/options', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) })).json()
+  if (!token) return '등록 링크가 필요합니다'
+  const optionsResponse = await fetch('/auth/passkeys/register/options', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) })
+  if (!optionsResponse.ok) return failure('등록 옵션 실패 /', optionsResponse)
+  const options = await optionsResponse.json()
   options.challenge = fromBase64url(options.challenge)
   options.user.id = fromBase64url(options.user.id)
   for (const credential of options.excludeCredentials ?? []) credential.id = fromBase64url(credential.id)
@@ -256,14 +280,17 @@ document.querySelector('#register').onclick = async () => {
     },
   } }
   const result = await fetch('/auth/passkeys/register/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  document.body.textContent = result.ok ? '등록됨' : '실패'
-}
-document.querySelector('#logout').onclick = async () => {
+  if (!result.ok) return failure('등록 확인 실패 /', result)
+  return '등록됨'
+})
+document.querySelector('#logout').onclick = guard('로그아웃', async () => {
   await fetch('/auth/passkeys/logout', { method: 'POST' })
-  document.body.textContent = '로그아웃됨'
-}
-document.querySelector('#login').onclick = async () => {
-  const options = await (await fetch('/auth/passkeys/login/options', { method: 'POST' })).json()
+  return '로그아웃됨'
+})
+document.querySelector('#login').onclick = guard('로그인', async () => {
+  const optionsResponse = await fetch('/auth/passkeys/login/options', { method: 'POST' })
+  if (!optionsResponse.ok) return failure('로그인 옵션 실패 /', optionsResponse)
+  const options = await optionsResponse.json()
   options.challenge = fromBase64url(options.challenge)
   for (const credential of options.allowCredentials ?? []) credential.id = fromBase64url(credential.id)
   const credential = await navigator.credentials.get({ publicKey: options })
@@ -281,7 +308,8 @@ document.querySelector('#login').onclick = async () => {
     },
   }
   const result = await fetch('/auth/passkeys/login/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  document.body.textContent = result.ok ? '로그인됨' : '실패'
-}
+  if (!result.ok) return failure('로그인 확인 실패 /', result)
+  return '로그인됨'
+})
 </script>
 `
