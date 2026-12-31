@@ -14,6 +14,8 @@ import android.os.CancellationSignal;
 import android.os.Process;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.Log;
+import android.widget.Toast;
 import androidx.credentials.CredentialManager;
 import androidx.credentials.CredentialManagerCallback;
 import androidx.credentials.GetCredentialRequest;
@@ -28,6 +30,7 @@ public final class OuterlockActivity extends NativeActivity {
     private volatile boolean active;
     private CancellationSignal passkeyRequest;
     private boolean updateChecked;
+    private static final String PASSKEY_TAG = "OuterlockPasskey";
     private static native void nativePasskeyResult(String flowId, String assertion, boolean cancelled);
 
     @Override protected void onResume(){super.onResume();active=true;}
@@ -105,7 +108,13 @@ public final class OuterlockActivity extends NativeActivity {
 
     boolean requestPasskey(String flowId, String options) {
         if (!active || flowId == null || !flowId.matches("[A-Za-z0-9_-]{16,128}") ||
-            options == null || options.length() > 12288) return false;
+            options == null || options.length() > 12288) {
+            Log.w(PASSKEY_TAG, "request refused active=" + active
+                + " flow=" + (flowId == null ? "null" : "present")
+                + " options=" + (options == null ? -1 : options.length()));
+            return false;
+        }
+        Log.i(PASSKEY_TAG, "request flow=" + flowId.substring(0, 6) + " options=" + options.length());
         runOnUiThread(() -> {
             CancellationSignal old = passkeyRequest;
             CancellationSignal current = new CancellationSignal();
@@ -122,15 +131,27 @@ public final class OuterlockActivity extends NativeActivity {
                             passkeyRequest = null;
                             String assertion = response.getCredential() instanceof PublicKeyCredential
                                 ? ((PublicKeyCredential) response.getCredential()).getAuthenticationResponseJson() : null;
+                            Log.i(PASSKEY_TAG, "result credential="
+                                + response.getCredential().getClass().getSimpleName()
+                                + " assertion=" + (assertion == null ? "null" : assertion.length()));
                             nativePasskeyResult(flowId, assertion, false);
                         }
                         @Override public void onError(GetCredentialException error) {
                             if (passkeyRequest != current) return;
                             passkeyRequest = null;
+                            // The reason the sheet failed is the only way to tell a missing
+                            // provider from a rejected association, so it goes to the log and
+                            // to the screen instead of disappearing with the callback.
+                            String why = error.getClass().getSimpleName() + " type=" + error.getType()
+                                + " " + String.valueOf(error.getMessage());
+                            Log.e(PASSKEY_TAG, "error " + why);
+                            Toast.makeText(OuterlockActivity.this, "패스키: " + why, Toast.LENGTH_LONG).show();
                             nativePasskeyResult(flowId, null, error instanceof GetCredentialCancellationException);
                         }
                     });
             } catch (RuntimeException unavailable) {
+                Log.e(PASSKEY_TAG, "request threw " + unavailable.getClass().getName() + " " + unavailable.getMessage());
+                Toast.makeText(this, "패스키: " + unavailable.getClass().getSimpleName() + " " + unavailable.getMessage(), Toast.LENGTH_LONG).show();
                 if (passkeyRequest == current) {
                     passkeyRequest = null;
                     nativePasskeyResult(flowId, null, false);
