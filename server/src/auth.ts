@@ -3,6 +3,7 @@ import '@orpc/openapi/extensions/route'
 import { ORPCError, os } from '@orpc/server'
 import { eq, gt } from 'drizzle-orm'
 import { db, type Env } from './db.ts'
+import { hasOAuthToken } from './oauth.ts'
 import { devices, passkeySessions } from './schema.ts'
 
 export interface ApiContext {
@@ -32,7 +33,7 @@ const token = (request: Request) =>
         ?.slice('__Host-outerlock-session='.length) ??
     null
 
-/** True when the request carries a live owner session. */
+/** True when the request carries a live owner session or an OAuth token. */
 export async function isOwner(request: Request, env: Env) {
     const value = token(request)
     if (!value) return false
@@ -41,7 +42,9 @@ export async function isOwner(request: Request, env: Env) {
         .from(passkeySessions)
         .where(eq(passkeySessions.token, value))
         .get()
-    return Boolean(session && session.expiresAt > Date.now())
+    if (session && session.expiresAt > Date.now()) return true
+    // A token from /token is the owner's own grant, so it is the owner.
+    return hasOAuthToken(request, env)
 }
 
 const deviceToken = (request: Request) =>
@@ -85,15 +88,8 @@ export const owner = base.middleware(async ({ context, next }) => {
         request.headers.get('Origin') !== env.PASSKEY_ORIGIN
     )
         refuse('FORBIDDEN', 'not_authorized')
-    const value = token(request)
-    const session = value
-        ? await db(env)
-              .select()
-              .from(passkeySessions)
-              .where(eq(passkeySessions.token, value))
-              .get()
-        : undefined
-    if (!session || session.expiresAt <= Date.now()) {
+    // The passkey session and an OAuth token are both the owner.
+    if (!(await isOwner(request, env))) {
         context.resHeaders?.set('www-authenticate', 'Bearer')
         refuse('UNAUTHORIZED', 'not_authorized')
     }

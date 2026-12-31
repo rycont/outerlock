@@ -31,6 +31,11 @@ CREATE TABLE passkey_credentials (id TEXT PRIMARY KEY, public_key TEXT NOT NULL,
 CREATE TABLE passkey_challenges (challenge TEXT PRIMARY KEY, kind TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE passkey_enrolments (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE passkey_sessions (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
+CREATE TABLE oauth_clients (id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;
+CREATE TABLE oauth_codes (hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL,
+ challenge TEXT NOT NULL, scope TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
+CREATE TABLE oauth_tokens (hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, kind TEXT NOT NULL,
+ scope TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
 INSERT INTO ledger (id, at, delta_seconds, kind, reason) VALUES ('fund', 0, 3600, 'deposit', 'fixture');
 INSERT INTO feature_state VALUES ('social-mode', 1, 0);
 INSERT INTO entities VALUES ('com.android.vending','android','["phone","com.android.vending"]');

@@ -52,6 +52,16 @@ $ curl -s -X POST https://outerlock.example.com/unlock \
 - `targets`는 그룹 이름이다. 모든 항목이 자기 이름의 그룹을 가지므로 항목 하나를 여는 것도 그룹 이름으로 한다. 서버가 그룹을 펼쳐 그 그룹의 항목들을 연다. 주지 않으면 전부 연다.
 - 서버는 사회적상황모드를 읽지 않는다. 모드는 앱이 켜짐/꺼짐을 보고 화면을 고르는 상태다.
 
+## MCP
+
+`/mcp`는 같은 11개 프로시저를 MCP 도구로 노출한다. 외부 MCP 클라이언트는 OAuth 2.1로 붙는다.
+
+- `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`
+- `POST /register` — DCR(RFC 7591). `redirect_uris`는 https(또는 localhost)만 받는다. 공개 클라이언트라 `token_endpoint_auth_method`는 `none`.
+- `GET /authorize` — 소유자 승인 화면. 세션이 없으면 `/auth/passkeys?return=...`로 패스키 로그인을 안내하고, 로그인하면 그 화면으로 돌아온다. `POST /authorize`에 `decision=allow`면 `code`를 붙여 `redirect_uri`로 303.
+- `POST /token` — `authorization_code` + PKCE S256, 또는 회전하는 `refresh_token`. 액세스 토큰 1시간, 리프레시 30일.
+- `/mcp`와 소유자 REST 경로는 `Authorization: Bearer <액세스 토큰>`을 패스키 세션과 똑같이 소유자로 인정한다. 기존 패스키 세션(Bearer/쿠키)도 그대로 동작한다.
+
 절차 이름은 `server/src/endpoints/`의 파일 이름 그대로다. `locked`, `unlock`,
 `unlockSet`, `featureState`, `featureSet`, `featureClear`, `balanceView`,
 `balanceAppend`, `device`, `deviceRemove`, `catalog`.

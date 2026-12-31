@@ -188,6 +188,16 @@ After the first successful session the app posts its FCM token to `/device`.
 Until that happens the server has no device to push to, so check `/device` rows
 (or a real lock change) before trusting the push path.
 
+## 7a. MCP clients sign in with OAuth
+
+`/mcp` answers outside MCP clients through OAuth 2.1: they register at
+`POST /register` (DCR, public client, PKCE S256), the owner approves at
+`GET /authorize` with the passkey they already have (the page sends them to
+`/auth/passkeys?return=...` and back), and `POST /token` returns an access token
+that `/mcp` accepts exactly like a passkey session. Tokens live in
+`oauth_tokens` as hashes, one hour for access and thirty days for a rotating
+refresh token. The passkey session keeps working beside it.
+
 ## 7b. The first unlock after the cutover
 
 The migrated database starts with the social switch off, and the server does

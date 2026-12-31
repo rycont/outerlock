@@ -337,6 +337,12 @@ document.querySelector('#login').onclick = guard('로그인', async () => {
   }
   const result = await fetch('/auth/passkeys/login/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   if (!result.ok) return failure('로그인 확인 실패 /', result)
+  // A page that sent the owner here (?return=/authorize?...) gets them back.
+  const back = new URLSearchParams(location.search).get('return')
+  if (back && back.startsWith('/') && !back.startsWith('//')) {
+    location.replace(back)
+    return '로그인됨'
+  }
   return '로그인됨'
 })
 </script>

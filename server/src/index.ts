@@ -4,6 +4,13 @@ import { releases } from './releases.ts'
 import { ASSETLINKS } from './assetlinks.ts'
 import { serveMcp } from './mcp.ts'
 import {
+    authorizationServer,
+    authorize,
+    protectedResource,
+    register,
+    token,
+} from './oauth.ts'
+import {
     authenticationOptions,
     authenticationVerify,
     logout,
@@ -32,6 +39,17 @@ export default {
             })
         }
         if (url.pathname === '/mcp') return serveMcp(request, env, ctx)
+        if (url.pathname === '/.well-known/oauth-authorization-server')
+            return Response.json(authorizationServer(env), {
+                headers: { 'cache-control': 'no-store' },
+            })
+        if (url.pathname === '/.well-known/oauth-protected-resource')
+            return Response.json(protectedResource(env), {
+                headers: { 'cache-control': 'no-store' },
+            })
+        if (url.pathname === '/register') return register(request, env)
+        if (url.pathname === '/authorize') return authorize(request, env)
+        if (url.pathname === '/token') return token(request, env)
         if (url.pathname.startsWith('/auth/passkeys')) {
             if (url.pathname === '/auth/passkeys' && request.method === 'GET')
                 return new Response(page(), {

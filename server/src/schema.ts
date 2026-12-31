@@ -83,6 +83,36 @@ export const passkeyEnrolments = sqliteTable('passkey_enrolments', {
     expiresAt: integer('expires_at').notNull(),
 })
 
+/**
+ * OAuth 2.1 for /mcp: a client registers itself, the owner approves it with a
+ * passkey, and the client gets a bearer token that carries the owner's rights.
+ */
+export const oauthClients = sqliteTable('oauth_clients', {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    redirectUris: text('redirect_uris', { mode: 'json' })
+        .$type<string[]>()
+        .notNull(),
+    createdAt: integer('created_at').notNull(),
+})
+
+export const oauthCodes = sqliteTable('oauth_codes', {
+    hash: text('hash').primaryKey(),
+    clientId: text('client_id').notNull(),
+    redirectUri: text('redirect_uri').notNull(),
+    challenge: text('challenge').notNull(),
+    scope: text('scope').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+})
+
+export const oauthTokens = sqliteTable('oauth_tokens', {
+    hash: text('hash').primaryKey(),
+    clientId: text('client_id').notNull(),
+    kind: text('kind').notNull(),
+    scope: text('scope').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+})
+
 export const passkeySessions = sqliteTable('passkey_sessions', {
     token: text('token').primaryKey(),
     expiresAt: integer('expires_at').notNull(),
