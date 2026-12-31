@@ -1,8 +1,7 @@
 import * as valibot from 'valibot'
-import { base, owner, refuse } from '../auth.ts'
+import { base, owner } from '../auth.ts'
 import { db } from '../db.ts'
 import { featureState } from '../schema.ts'
-import { FEATURES } from '../features.ts'
 
 /** PUT /feature-state {name, enabled}: set one switch. */
 export const featureSet = base
@@ -19,7 +18,7 @@ export const featureSet = base
             name: valibot.pipe(
                 valibot.string(),
                 valibot.description(
-                    'Switch name. The only one is social-mode.',
+                    'Switch name. The server stores any name and reads none.',
                 ),
             ),
             enabled: valibot.pipe(
@@ -32,8 +31,6 @@ export const featureSet = base
         valibot.object({ name: valibot.string(), enabled: valibot.boolean() }),
     )
     .handler(async ({ input, context }) => {
-        if (!FEATURES.includes(input.name as (typeof FEATURES)[number]))
-            refuse('NOT_FOUND', 'unknown_feature')
         const store = db(context.env)
         const now = Date.now()
         await store

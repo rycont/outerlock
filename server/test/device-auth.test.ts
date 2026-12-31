@@ -39,7 +39,7 @@ CREATE TABLE devices (id TEXT PRIMARY KEY, platform TEXT NOT NULL, token TEXT NO
  secret TEXT, updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE feature_state (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT;
 INSERT INTO ledger (id, at, delta_seconds, kind, reason) VALUES ('fund', 0, 3600, 'deposit', 'fixture');
-INSERT INTO feature_state VALUES ('social-mode', 1, 0);
+INSERT INTO feature_state VALUES ('app-switch', 1, 0);
 INSERT INTO devices VALUES ('dev_1','android','fcm-fixture-token-0001','${SECRET}',0);
 INSERT INTO entities VALUES ('com.android.vending','android','["phone","com.android.vending"]');
 INSERT INTO entities VALUES ('x.com','dns','["x.com"]');

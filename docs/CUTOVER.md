@@ -64,7 +64,7 @@ of `server/scripts/deploy.sh` once the cutover has succeeded.
 
 Check afterwards: `entities` holds every lock target with its kind, `sessions`
 holds the one live session, `ledger` has the same balance as before, and
-`feature_state` still holds the social switch the app reads.
+`feature_state` still holds the switches the app reads.
 
 ## 4. Deploy
 
@@ -200,8 +200,8 @@ refresh token. The passkey session keeps working beside it.
 
 ## 7b. The first unlock after the cutover
 
-The migrated database starts with the social switch off, and the server does
-not read it. The rate is one number, the multiple of the seconds a window
+The migrated database carries whatever switches it carried before; the server
+stores them and reads none of them. The rate is one number, the multiple of the seconds a window
 costs; a caller that states none gets 1. The server applies no policy to it:
 any finite, non-negative number is accepted, and the close books
 `floor(open seconds * rate)`, which may leave the balance negative. What 2x or

@@ -42,7 +42,7 @@ INSERT INTO sessions VALUES ('timer','pomodoro',11,1000,2000,NULL,1,1,0,'{}');
 INSERT INTO session_targets VALUES ('live','dns:x.com');
 INSERT INTO ledger VALUES (1,'seed',1000,600,'deposit','mission','{}');
 INSERT INTO devices VALUES ('dev_aaaaaaaa-bbbb','android','token-value',1,2,2);
-INSERT INTO feature_state VALUES ('social-mode',1,5,'session','{}');
+INSERT INTO feature_state VALUES ('app-switch',1,5,'session','{}');
 `)
     // The live order: rename the old tables, apply the generated schema, copy.
     run(readFileSync(`${import.meta.dirname}/../migrations/cutover/1-rename.sql`, 'utf8'))
@@ -84,7 +84,7 @@ describe('the cutover', () => {
             { id: 'dev_aaaaaaaa-bbbb' },
         ])
         expect(await all('SELECT name, enabled FROM feature_state')).toEqual([
-            { name: 'social-mode', enabled: 1 },
+            { name: 'app-switch', enabled: 1 },
         ])
     })
 

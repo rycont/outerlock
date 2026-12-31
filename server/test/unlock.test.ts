@@ -39,7 +39,7 @@ CREATE TABLE oauth_codes (hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, redire
 CREATE TABLE oauth_tokens (hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, kind TEXT NOT NULL,
  scope TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
 INSERT INTO ledger (id, at, delta_seconds, kind, reason) VALUES ('fund', 0, 3600, 'deposit', 'fixture');
-INSERT INTO feature_state VALUES ('social-mode', 1, 0);
+INSERT INTO feature_state VALUES ('app-switch', 1, 0);
 INSERT INTO entities VALUES ('com.android.vending','android','["phone","com.android.vending"]');
 INSERT INTO entities VALUES ('x.com','dns','["x.com"]');
 INSERT INTO entities VALUES ('vp','cli','["vp"]');
@@ -51,8 +51,20 @@ describe('the switches', () => {
         expect(
             await call(router.featureState, undefined, { context: context() }),
         ).toEqual({
-            features: [{ name: 'social-mode', enabled: true, updatedAt: 0 }],
+            features: [{ name: 'app-switch', enabled: true, updatedAt: 0 }],
         })
+        // A switch the server has never heard of is just another row.
+        await call(
+            router.featureSet,
+            { name: 'anything-else', enabled: true },
+            { context: context() },
+        )
+        const all = await call(router.featureState, undefined, { context: context() })
+        expect(all.features.map((row: any) => row.name).sort()).toEqual([
+            'anything-else',
+            'app-switch',
+        ])
+        await call(router.featureClear, { name: 'anything-else' }, { context: context() })
     })
 })
 
@@ -77,7 +89,7 @@ describe('the lock', () => {
     })
 
     it('opens at 1x when no price is stated, whatever the switches say', async () => {
-        database.exec("UPDATE feature_state SET enabled = 0 WHERE name = 'social-mode'")
+        database.exec("UPDATE feature_state SET enabled = 0 WHERE name = 'app-switch'")
         // With nothing open there is no price to quote; the caller states one.
         const view = await call(router.unlock, undefined, { context: context() })
         expect(view.rate).toBe(1)
@@ -90,7 +102,7 @@ describe('the lock', () => {
             .get() as any
         expect(booked.rate).toBe(1)
         await call(router.unlockSet, { until: 0 }, { context: context() })
-        database.exec("UPDATE feature_state SET enabled = 1 WHERE name = 'social-mode'")
+        database.exec("UPDATE feature_state SET enabled = 1 WHERE name = 'app-switch'")
     })
 
     it('opens everything and then reports nothing to lock', async () => {
@@ -155,10 +167,10 @@ describe('the lock', () => {
         expect(view.rate).toBe(0)
         expect(view.targets.map((row: any) => row.name)).toEqual(['vp'])
         // A switch is storage: turning it off does not close the window.
-        await call(router.featureClear, { name: 'social-mode' }, { context: context() })
+        await call(router.featureClear, { name: 'app-switch' }, { context: context() })
         expect((await call(router.unlock, undefined, { context: context() })).locked).toBe(false)
         await call(router.unlockSet, { until: 0 }, { context: context() })
-        await call(router.featureSet, { name: 'social-mode', enabled: true }, { context: context() })
+        await call(router.featureSet, { name: 'app-switch', enabled: true }, { context: context() })
     })
 
     it('keeps the balance through the balance endpoint', async () => {
