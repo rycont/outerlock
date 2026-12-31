@@ -49,6 +49,8 @@ CREATE TABLE ledger (id TEXT PRIMARY KEY, at INTEGER NOT NULL, delta_seconds INT
  kind TEXT NOT NULL, reason TEXT NOT NULL, operation TEXT UNIQUE) STRICT;
 CREATE TABLE passkey_sessions (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE oauth_clients (id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;
+CREATE TABLE oauth_consents (hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL,
+ challenge TEXT NOT NULL, scope TEXT NOT NULL, state TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE oauth_codes (hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL,
  challenge TEXT NOT NULL, scope TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE oauth_tokens (hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, kind TEXT NOT NULL,
@@ -130,19 +132,20 @@ describe('the owner approves with the passkey session', () => {
         const page = await approval.text()
         expect(page).toContain('value="allow"')
 
+        // The approval posts the one use token from the form, with no Origin
+        // header, which is what Firefox does for a same-origin form POST.
+        const consent = (page.match(/name="consent" value="([^"]+)"/) ?? [])[1] ?? ''
         const granted = await authorize(
             new Request(`${ORIGIN}/authorize`, {
                 method: 'POST',
-                headers: {
-                    cookie: `__Host-outerlock-session=${SESSION}`,
-                    origin: ORIGIN,
-                },
+                headers: { cookie: `__Host-outerlock-session=${SESSION}` },
                 body: new URLSearchParams({
                     client_id: clientId,
                     redirect_uri: 'https://example.com/cb',
                     code_challenge: challenge,
                     code_challenge_method: 'S256',
                     state: 'abc',
+                    consent,
                     decision: 'allow',
                 }).toString(),
             }),
@@ -201,18 +204,25 @@ describe('the owner approves with the passkey session', () => {
     it('refuses a verifier that does not match the challenge', async () => {
         const { challenge } = await pkce()
         const clientId = await client()
+        const form = await authorize(
+            new Request(authorizeUrl(clientId, 'https://example.com/cb', challenge), {
+                headers: { cookie: `__Host-outerlock-session=${SESSION}` },
+            }),
+            env,
+        )
+        const markup = await form.text()
+        const consentToken =
+            (markup.match(/name="consent" value="([^"]+)"/) ?? [])[1] ?? ''
         const granted = await authorize(
             new Request(`${ORIGIN}/authorize`, {
                 method: 'POST',
-                headers: {
-                    cookie: `__Host-outerlock-session=${SESSION}`,
-                    origin: ORIGIN,
-                },
+                headers: { cookie: `__Host-outerlock-session=${SESSION}` },
                 body: new URLSearchParams({
                     client_id: clientId,
                     redirect_uri: 'https://example.com/cb',
                     code_challenge: challenge,
                     code_challenge_method: 'S256',
+                    consent: consentToken,
                     decision: 'allow',
                 }).toString(),
             }),

@@ -96,6 +96,16 @@ export const oauthClients = sqliteTable('oauth_clients', {
     createdAt: integer('created_at').notNull(),
 })
 
+export const oauthConsents = sqliteTable('oauth_consents', {
+    hash: text('hash').primaryKey(),
+    clientId: text('client_id').notNull(),
+    redirectUri: text('redirect_uri').notNull(),
+    challenge: text('challenge').notNull(),
+    scope: text('scope').notNull(),
+    state: text('state').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+})
+
 export const oauthCodes = sqliteTable('oauth_codes', {
     hash: text('hash').primaryKey(),
     clientId: text('client_id').notNull(),

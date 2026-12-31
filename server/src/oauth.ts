@@ -8,6 +8,7 @@ import { db, type Env } from './db.ts'
 import {
     oauthClients,
     oauthCodes,
+    oauthConsents,
     oauthTokens,
     passkeySessions,
 } from './schema.ts'
@@ -239,24 +240,37 @@ export async function authorize(request: Request, env: Env) {
         return fail('invalid_request', 'unknown client or redirect_uri')
 
     const approved = await hasOwnerSession(request, env)
-    const sameOrigin =
-        request.method !== 'POST' ||
-        request.headers.get('origin') === origin(env)
-    if (approved && !sameOrigin)
+    // Browsers differ on sending Origin for a same-origin form POST (Firefox
+    // often omits it), so a missing one is normal; a wrong one is not.
+    const presentedOrigin = request.headers.get('origin')
+    if (approved && presentedOrigin !== null && presentedOrigin !== origin(env))
         return fail('invalid_request', 'cross-origin approval', 403)
 
+    // The approval form carries the request in the store, not in the markup: a
+    // single use token is the only thing the browser has to send back.
+    const consent = random(32)
+    await db(env)
+        .insert(oauthConsents)
+        .values({
+            hash: await sha256(consent),
+            clientId,
+            redirectUri,
+            challenge,
+            scope: SCOPE,
+            state,
+            expiresAt: Date.now() + CODE_TTL,
+        })
     const fields = [
-        ['client_id', clientId],
-        ['redirect_uri', redirectUri],
-        ['code_challenge', challenge],
-        ['code_challenge_method', 'S256'],
-        ['state', state],
+        `<input type="hidden" name="client_id" value="${escape(clientId)}">`,
+        `<input type="hidden" name="redirect_uri" value="${escape(redirectUri)}">`,
+        `<input type="hidden" name="code_challenge" value="${escape(challenge)}">`,
+        '<input type="hidden" name="code_challenge_method" value="S256">',
+        state.length > 0
+            ? `<input type="hidden" name="state" value="${escape(state)}">`
+            : '',
+        `<input type="hidden" name="consent" value="${escape(consent)}">`,
     ]
-        .filter(([, value]) => value.length > 0)
-        .map(
-            ([name, value]) =>
-                `<input type="hidden" name="${name}" value="${escape(value)}">`,
-        )
+        .filter((field) => field.length > 0)
         .join('\n')
 
     if (!approved) {
@@ -276,6 +290,31 @@ export async function authorize(request: Request, env: Env) {
     }
 
     if (request.method === 'POST') {
+        // The form carries one use-only consent token; the request fields are
+        // whatever was stored with it. A browser that sends no Origin still
+        // works, and a tampered form cannot change the client or the redirect.
+        const presented = params.get('consent') ?? ''
+        const consent = presented
+            ? await db(env)
+                  .select()
+                  .from(oauthConsents)
+                  .where(eq(oauthConsents.hash, await sha256(presented)))
+                  .get()
+            : undefined
+        if (!consent || consent.expiresAt <= Date.now())
+            return fail('invalid_request', 'unknown or expired approval')
+        await db(env)
+            .delete(oauthConsents)
+            .where(eq(oauthConsents.hash, consent.hash))
+        if (
+            consent.clientId !== clientId ||
+            consent.redirectUri !== redirectUri ||
+            consent.challenge !== challenge
+        )
+            return fail(
+                'invalid_request',
+                'approval does not match the request',
+            )
         const decision = params.get('decision')
         if (decision !== 'allow') {
             const denied = new URL(redirectUri)
