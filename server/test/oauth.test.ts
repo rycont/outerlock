@@ -201,6 +201,56 @@ describe('the owner approves with the passkey session', () => {
         expect(balance.balanceSeconds).toBe(600)
     })
 
+    it('approves whatever Origin the browser sends, because the token is the guard', async () => {
+        const { challenge } = await pkce()
+        const clientId = await client()
+        for (const origin of [undefined, 'null', 'https://executor.sh']) {
+            const form = await authorize(
+                new Request(authorizeUrl(clientId, 'https://example.com/cb', challenge), {
+                    headers: { cookie: `__Host-outerlock-session=${SESSION}` },
+                }),
+                env,
+            )
+            const consentToken =
+                ((await form.text()).match(/name="consent" value="([^"]+)"/) ?? [])[1] ?? ''
+            const posted = await authorize(
+                new Request(`${ORIGIN}/authorize`, {
+                    method: 'POST',
+                    headers: {
+                        cookie: `__Host-outerlock-session=${SESSION}`,
+                        ...(origin === undefined ? {} : { origin }),
+                    },
+                    body: new URLSearchParams({
+                        client_id: clientId,
+                        redirect_uri: 'https://example.com/cb',
+                        code_challenge: challenge,
+                        code_challenge_method: 'S256',
+                        consent: consentToken,
+                        decision: 'allow',
+                    }).toString(),
+                }),
+                env,
+            )
+            expect(posted.status).toBe(303)
+        }
+        // No token is still no approval.
+        const bare = await authorize(
+            new Request(`${ORIGIN}/authorize`, {
+                method: 'POST',
+                headers: { cookie: `__Host-outerlock-session=${SESSION}` },
+                body: new URLSearchParams({
+                    client_id: clientId,
+                    redirect_uri: 'https://example.com/cb',
+                    code_challenge: challenge,
+                    code_challenge_method: 'S256',
+                    decision: 'allow',
+                }).toString(),
+            }),
+            env,
+        )
+        expect(bare.status).toBe(400)
+    })
+
     it('refuses a verifier that does not match the challenge', async () => {
         const { challenge } = await pkce()
         const clientId = await client()

@@ -240,11 +240,9 @@ export async function authorize(request: Request, env: Env) {
         return fail('invalid_request', 'unknown client or redirect_uri')
 
     const approved = await hasOwnerSession(request, env)
-    // Browsers differ on sending Origin for a same-origin form POST (Firefox
-    // often omits it), so a missing one is normal; a wrong one is not.
-    const presentedOrigin = request.headers.get('origin')
-    if (approved && presentedOrigin !== null && presentedOrigin !== origin(env))
-        return fail('invalid_request', 'cross-origin approval', 403)
+    // No Origin check: the one use consent token below is the guard, and
+    // browsers send no Origin, "null", or the client page's own origin
+    // depending on how the approval form was reached. All of those are normal.
 
     // The approval form carries the request in the store, not in the markup: a
     // single use token is the only thing the browser has to send back.
