@@ -9,8 +9,7 @@ export interface Open {
     id: string
     startsAt: number
     endsAt: number
-    rateNum: number
-    rateDen: number
+    rate: number
     wildcard: boolean
     targets: string[]
 }
@@ -33,8 +32,7 @@ export async function current(db: Db, now = Date.now()): Promise<Open | null> {
         id: row.id,
         startsAt: row.startsAt,
         endsAt: row.endsAt,
-        rateNum: row.rateNum,
-        rateDen: row.rateDen,
+        rate: row.rate,
         wildcard: row.wildcard === 1,
         targets: targets.map((target) => target.entityName),
     }
@@ -46,13 +44,13 @@ export async function balance(db: Db): Promise<number> {
 }
 
 /** What a charge needs: the row it settles, not a whole open session. */
-export type Settled = Pick<Open, 'id' | 'startsAt' | 'rateNum' | 'rateDen'>
+export type Settled = Pick<Open, 'id' | 'startsAt' | 'rate'>
 
 /** Charge only the seconds a session was actually open. */
 export async function charge(db: Db, session: Settled, now = Date.now()) {
     const seconds = Math.max(0, Math.floor((now - session.startsAt) / 1000))
     if (!seconds) return 0
-    const cost = Math.floor((seconds * session.rateNum) / session.rateDen)
+    const cost = Math.floor(seconds * session.rate)
     if (!cost) return 0
     await db.insert(ledger).values({
         id: `session:${session.id}`,

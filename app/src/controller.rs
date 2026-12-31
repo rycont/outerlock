@@ -276,7 +276,7 @@ impl Controller {
                         };
                         // 사회적상황모드는 화면을 고르는 상태일 뿐 요금을 정하지 않는다.
                         // 이 해제는 평소의 1배 해제다.
-                        let rate = crate::model::Rate::NORMAL;
+                        let rate = crate::model::NORMAL;
                         // Nothing ticked means the whole catalog, which is what the
                         // button meant before there was a picker.
                         let targets: Vec<String> = self.chosen.iter().cloned().collect();
@@ -302,7 +302,7 @@ impl Controller {
                             self.bad_minutes();
                             return Ok(());
                         };
-                        self.api.unlock(token, minutes, crate::model::Rate::EMERGENCY, &[])?;
+                        self.api.unlock(token, minutes, crate::model::EMERGENCY, &[])?;
                         self.view.emergency_active = true;
                     }
                     _ => unreachable!(),
@@ -467,7 +467,7 @@ impl Controller {
             self.open_packages = view.open.android_targets().map(str::to_string).collect();
             // 긴급 해제는 언제나 쓸 수 있고, 지금 열려 있는 창이 긴급한 것인지는
             // 열린 창의 요율이 말한다.
-            self.view.emergency_active = view.rate.is_emergency();
+            self.view.emergency_active = crate::model::is_emergency(view.rate);
             if let Some((until, remaining, labels)) = view.open.active(self.platform.is_phone(), |p| {
                 self.platform.application_label(p)
             })
@@ -768,7 +768,7 @@ mod startup_tests {
                     }
                     "/unlock" => (
                         "200 OK",
-                        r#"{"locked":false,"relockAt":1900000000000,"remainingMs":600000,"rate":{"num":1,"den":1},"targets":[],"asOf":1899999400000}"#
+                        r#"{"locked":false,"relockAt":1900000000000,"remainingMs":600000,"rate":1.0,"targets":[],"asOf":1899999400000}"#
                             .to_owned(),
                     ),
                     _ => ("404 Not Found", String::new()),

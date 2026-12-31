@@ -532,11 +532,7 @@ fn unlock_until(
     rate: crate::model::Rate,
     targets: &[String],
 ) -> Result<(u64, Value), Error> {
-    if !(1..=525_600).contains(&minutes)
-        || rate.num == 0
-        || rate.den == 0
-        || rate.num > 8 * rate.den
-    {
+    if !(1..=525_600).contains(&minutes) || !rate.is_finite() || rate < 0.0 {
         return Err(Error::Malformed);
     }
     let until = now_ms()
@@ -544,11 +540,11 @@ fn unlock_until(
         .ok_or(Error::Malformed)?;
     // An empty list means the whole catalog: the server opens everything.
     let body = if targets.is_empty() {
-        json!({"until": until, "rate": {"num": rate.num, "den": rate.den}})
+        json!({"until": until, "rate": rate})
     } else {
         json!({
             "until": until,
-            "rate": {"num": rate.num, "den": rate.den},
+            "rate": rate,
             "targets": targets,
         })
     };
@@ -706,12 +702,12 @@ mod lock_tests {
 
     #[test]
     fn the_unlock_view_reads_the_window_and_the_price() {
-        let open = r#"{"locked":false,"relockAt":34,"remainingMs":22,"rate":{"num":2,"den":1},"targets":[],"asOf":12}"#;
+        let open = r#"{"locked":false,"relockAt":34,"remainingMs":22,"rate":2.0,"targets":[],"asOf":12}"#;
         let view: UnlockView = serde_json::from_str(open).unwrap();
-        assert_eq!(view.rate, crate::model::Rate::EMERGENCY);
-        assert!(view.rate.is_emergency());
+        assert_eq!(view.rate, crate::model::EMERGENCY);
+        assert!(crate::model::is_emergency(view.rate));
         assert_eq!(view.open.active(false, |_| None), Some((34, 22, Vec::new())));
-        let closed = r#"{"locked":true,"relockAt":null,"remainingMs":null,"rate":{"num":1,"den":1},"targets":[],"asOf":12}"#;
+        let closed = r#"{"locked":true,"relockAt":null,"remainingMs":null,"rate":1.0,"targets":[],"asOf":12}"#;
         let view: UnlockView = serde_json::from_str(closed).unwrap();
         assert_eq!(view.open.active(false, |_| None), None);
     }

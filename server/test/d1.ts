@@ -14,7 +14,9 @@ export function d1() {
                 meta: {},
             }),
             raw: async (...next: unknown[]) =>
-                rows(next.length ? next : bound).map((row) => Object.values(row)),
+                rows(next.length ? next : bound).map((row) =>
+                    Object.values(row),
+                ),
             run: async (...next: unknown[]) => ({
                 success: true,
                 meta: database
@@ -27,7 +29,8 @@ export function d1() {
     }
     const db = {
         prepare: (query: string) => statement(query),
-        batch: async (items: any[]) => Promise.all(items.map((item) => item.all())),
+        batch: async (items: any[]) =>
+            Promise.all(items.map((item) => item.all())),
         exec: async (query: string) => {
             database.exec(query)
             return { count: 0, duration: 0 }

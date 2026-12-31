@@ -21,18 +21,15 @@ struct Entity {
     groups: Vec<String>,
 }
 
-/// The rate the server books, as `num` seconds per `den` seconds of clock time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-pub struct Rate {
-    pub num: u64,
-    pub den: u64,
-}
-impl Rate {
-    pub const NORMAL: Self = Self { num: 1, den: 1 };
-    pub const EMERGENCY: Self = Self { num: 2, den: 1 };
-    pub fn is_emergency(self) -> bool {
-        self.num >= 2 * self.den
-    }
+/// The rate the server books: one number, the multiple of the seconds a window
+/// costs. What a rate means is this client's policy, not the server's.
+pub type Rate = f64;
+/// The ordinary unlock: one second of the balance per second open.
+pub const NORMAL: Rate = 1.0;
+/// The emergency unlock in settings, charged double.
+pub const EMERGENCY: Rate = 2.0;
+pub fn is_emergency(rate: Rate) -> bool {
+    rate > NORMAL
 }
 /// The open window as `GET /unlock` reports it: what is open right now, when it
 /// closes, and which catalog entries it covers.
@@ -316,14 +313,14 @@ pub fn now_ms() -> Option<u64> {
 mod tests {
     use super::*;
     #[test]
-    fn only_a_doubled_rate_counts_as_emergency() {
-        assert!(!Rate::NORMAL.is_emergency());
-        assert!(Rate::EMERGENCY.is_emergency());
-        assert!(!Rate { num: 3, den: 2 }.is_emergency());
-        assert!(!Rate { num: 1, den: 1 }.is_emergency());
-        assert!(Rate { num: 4, den: 2 }.is_emergency());
-        assert!(!Rate { num: 2, den: 2 }.is_emergency());
-        assert!(Rate { num: 6, den: 3 }.is_emergency());
+    fn a_rate_above_one_is_the_emergency_one() {
+        assert!(!is_emergency(NORMAL));
+        assert!(is_emergency(EMERGENCY));
+        assert!(is_emergency(1.5));
+        assert!(!is_emergency(1.0));
+        assert!(is_emergency(2.0));
+        assert!(!is_emergency(0.0));
+        assert!(is_emergency(3.0));
     }
     #[test]
     fn open_policy_uses_only_live_authorized_projection() {

@@ -1,5 +1,11 @@
 // The whole store. One row per thing the server decides, no legacy columns.
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import {
+    integer,
+    primaryKey,
+    sqliteTable,
+    text,
+    real,
+} from 'drizzle-orm/sqlite-core'
 
 /** What the lock can open: a package, a domain, a command, a site. */
 export const entities = sqliteTable('entities', {
@@ -15,8 +21,8 @@ export const sessions = sqliteTable('sessions', {
     startsAt: integer('starts_at').notNull(),
     endsAt: integer('ends_at').notNull(),
     closedAt: integer('closed_at'),
-    rateNum: integer('rate_num').notNull(),
-    rateDen: integer('rate_den').notNull(),
+    // The multiple of the seconds a window costs. 1 is an ordinary unlock.
+    rate: real('rate').notNull(),
     wildcard: integer('wildcard').notNull(),
 })
 

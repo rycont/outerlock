@@ -14,10 +14,7 @@ export const unlock = base
             locked: valibot.boolean(),
             relockAt: valibot.nullable(valibot.number()),
             remainingMs: valibot.nullable(valibot.number()),
-            rate: valibot.object({
-                num: valibot.number(),
-                den: valibot.number(),
-            }),
+            rate: valibot.number(),
             targets: valibot.array(
                 valibot.object({
                     name: valibot.string(),
@@ -44,12 +41,9 @@ export const unlock = base
             locked: open === null,
             relockAt: open?.endsAt ?? null,
             remainingMs: open ? Math.max(0, open.endsAt - now) : null,
-            // The open window's own price. With nothing open there is no price to
-            // quote, because the caller states its own when it opens; 1x is the
-            // ordinary one.
-            rate: open
-                ? { num: open.rateNum, den: open.rateDen }
-                : { num: 1, den: 1 },
+            // The open window's own rate. With nothing open there is no price to
+            // quote, because the caller states its own when it opens.
+            rate: open ? open.rate : 1,
             targets: opened,
             asOf: now,
         }

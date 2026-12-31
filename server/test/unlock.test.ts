@@ -21,7 +21,7 @@ beforeAll(() => {
     database.exec(`
 CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL, groups TEXT NOT NULL) STRICT;
 CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
- closed_at INTEGER, rate_num INTEGER NOT NULL, rate_den INTEGER NOT NULL, wildcard INTEGER NOT NULL) STRICT;
+ closed_at INTEGER, rate REAL NOT NULL, wildcard INTEGER NOT NULL) STRICT;
 CREATE TABLE session_targets (session_id TEXT NOT NULL, entity_name TEXT NOT NULL, PRIMARY KEY(session_id, entity_name)) STRICT;
 CREATE TABLE ledger (id TEXT PRIMARY KEY, at INTEGER NOT NULL, delta_seconds INTEGER NOT NULL,
  kind TEXT NOT NULL, reason TEXT NOT NULL, operation TEXT UNIQUE) STRICT;
@@ -33,9 +33,9 @@ CREATE TABLE passkey_enrolments (token TEXT PRIMARY KEY, expires_at INTEGER NOT 
 CREATE TABLE passkey_sessions (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
 INSERT INTO ledger (id, at, delta_seconds, kind, reason) VALUES ('fund', 0, 3600, 'deposit', 'fixture');
 INSERT INTO feature_state VALUES ('social-mode', 1, 0);
-INSERT INTO entities VALUES ('com.android.vending','android','["phone"]');
-INSERT INTO entities VALUES ('x.com','dns','[]');
-INSERT INTO entities VALUES ('vp','cli','[]');
+INSERT INTO entities VALUES ('com.android.vending','android','["phone","com.android.vending"]');
+INSERT INTO entities VALUES ('x.com','dns','["x.com"]');
+INSERT INTO entities VALUES ('vp','cli','["vp"]');
 `)
 })
 
@@ -59,28 +59,11 @@ describe('the lock', () => {
         ])
     })
 
-    it('refuses to open what the balance cannot pay for', async () => {
+    it('refuses a rate that is not a finite, non-negative number', async () => {
         await expect(
             call(
                 router.unlockSet,
-                { until: Date.now() + 7_200_000, rate: { num: 1, den: 1 } },
-                { context: context() },
-            ),
-        ).rejects.toMatchObject({ code: 'CONFLICT' })
-    })
-
-    it('refuses a price that is not free, 1x or 2x', async () => {
-        await expect(
-            call(
-                router.unlockSet,
-                { until: Date.now() + 60_000, rate: { num: 600, den: 1 } },
-                { context: context() },
-            ),
-        ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
-        await expect(
-            call(
-                router.unlockSet,
-                { until: Date.now() + 60_000, rate: { num: 1, den: 0 } },
+                { until: Date.now() + 60_000, rate: -1 },
                 { context: context() },
             ),
         ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
@@ -90,15 +73,15 @@ describe('the lock', () => {
         database.exec("UPDATE feature_state SET enabled = 0 WHERE name = 'social-mode'")
         // With nothing open there is no price to quote; the caller states one.
         const view = await call(router.unlock, undefined, { context: context() })
-        expect(view.rate).toEqual({ num: 1, den: 1 })
+        expect(view.rate).toBe(1)
         const until = Date.now() + 60_000
         expect(
             await call(router.unlockSet, { until }, { context: context() }),
         ).toEqual({ locked: false, relockAt: until })
         const booked = database
-            .prepare('SELECT rate_num, rate_den FROM sessions WHERE closed_at IS NULL')
+            .prepare('SELECT rate FROM sessions WHERE closed_at IS NULL')
             .get() as any
-        expect([booked.rate_num, booked.rate_den]).toEqual([1, 1])
+        expect(booked.rate).toBe(1)
         await call(router.unlockSet, { until: 0 }, { context: context() })
         database.exec("UPDATE feature_state SET enabled = 1 WHERE name = 'social-mode'")
     })
@@ -107,7 +90,7 @@ describe('the lock', () => {
         const until = Date.now() + 60_000
         const opened = await call(
             router.unlockSet,
-            { until, rate: { num: 1, den: 1 } },
+            { until, rate: 1 },
             { context: context() },
         )
         expect(opened).toEqual({ locked: false, relockAt: until })
@@ -129,23 +112,40 @@ describe('the lock', () => {
         expect((rows[0] as any).delta_seconds).toBeLessThanOrEqual(0)
     })
 
-    it('opens a free window over the targets it names, never everything', async () => {
+    it('opens a group by its name, which is what every entity also is', async () => {
+        const until = Date.now() + 60_000
+        await call(
+            router.unlockSet,
+            { until, targets: ['phone'] },
+            { context: context() },
+        )
+        const view = await call(router.unlock, undefined, { context: context() })
+        expect(view.targets.map((row: any) => row.name)).toEqual([
+            'com.android.vending',
+        ])
+        await call(router.unlockSet, { until: 0 }, { context: context() })
+    })
+
+    it('refuses a group the catalog does not have', async () => {
         await expect(
             call(
                 router.unlockSet,
-                { until: Date.now() + 120_000, rate: { num: 0, den: 1 } },
+                { until: Date.now() + 60_000, targets: ['nope'] },
                 { context: context() },
             ),
         ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    })
+
+    it('opens only the targets it names, at the rate it is given', async () => {
         const until = Date.now() + 120_000
         await call(
             router.unlockSet,
-            { until, targets: ['vp'], rate: { num: 0, den: 1 } },
+            { until, targets: ['vp'], rate: 0 },
             { context: context() },
         )
         const view = await call(router.unlock, undefined, { context: context() })
         expect(view.locked).toBe(false)
-        expect(view.rate).toEqual({ num: 0, den: 1 })
+        expect(view.rate).toBe(0)
         expect(view.targets.map((row: any) => row.name)).toEqual(['vp'])
         // A switch is storage: turning it off does not close the window.
         await call(router.featureClear, { name: 'social-mode' }, { context: context() })
@@ -186,7 +186,7 @@ describe('the lock', () => {
         const until = Date.now() + 3_600_000
         const opened = await call(
             router.unlockSet,
-            { until, rate: { num: 2, den: 1 } },
+            { until, rate: 2 },
             { context: context() },
         )
         expect(opened).toEqual({ locked: false, relockAt: until })

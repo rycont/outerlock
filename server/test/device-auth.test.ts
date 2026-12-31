@@ -31,7 +31,7 @@ beforeAll(() => {
     database.exec(`
 CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL, groups TEXT NOT NULL) STRICT;
 CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
- closed_at INTEGER, rate_num INTEGER NOT NULL, rate_den INTEGER NOT NULL, wildcard INTEGER NOT NULL) STRICT;
+ closed_at INTEGER, rate REAL NOT NULL, wildcard INTEGER NOT NULL) STRICT;
 CREATE TABLE session_targets (session_id TEXT NOT NULL, entity_name TEXT NOT NULL, PRIMARY KEY(session_id, entity_name)) STRICT;
 CREATE TABLE ledger (id TEXT PRIMARY KEY, at INTEGER NOT NULL, delta_seconds INTEGER NOT NULL,
  kind TEXT NOT NULL, reason TEXT NOT NULL, operation TEXT UNIQUE) STRICT;
@@ -41,9 +41,9 @@ CREATE TABLE feature_state (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, upd
 INSERT INTO ledger (id, at, delta_seconds, kind, reason) VALUES ('fund', 0, 3600, 'deposit', 'fixture');
 INSERT INTO feature_state VALUES ('social-mode', 1, 0);
 INSERT INTO devices VALUES ('dev_1','android','fcm-fixture-token-0001','${SECRET}',0);
-INSERT INTO entities VALUES ('com.android.vending','android','["phone"]');
-INSERT INTO entities VALUES ('x.com','dns','[]');
-INSERT INTO entities VALUES ('vp','cli','[]');
+INSERT INTO entities VALUES ('com.android.vending','android','["phone","com.android.vending"]');
+INSERT INTO entities VALUES ('x.com','dns','["x.com"]');
+INSERT INTO entities VALUES ('vp','cli','["vp"]');
 `)
 })
 
@@ -106,22 +106,22 @@ describe('a partial unlock', () => {
         )
         expect(reply.locked).toBe(false)
         const booked = database
-            .prepare('SELECT rate_num, rate_den FROM sessions WHERE closed_at IS NULL')
+            .prepare('SELECT rate FROM sessions WHERE closed_at IS NULL')
             .get() as any
-        expect([booked.rate_num, booked.rate_den]).toEqual([1, 1])
+        expect(booked.rate).toBe(1)
     })
 
-    it('opens for an emergency unlock at 2x', async () => {
+    it('opens at 2x when the caller asks for it', async () => {
         const reply = await call(
             router.unlockSet,
-            { until: Date.now() + 60_000, rate: { num: 2, den: 1 } },
+            { until: Date.now() + 60_000, rate: 2 },
             { context: context({}, true) },
         )
         expect(reply.locked).toBe(false)
         const booked = database
-            .prepare('SELECT rate_num, rate_den FROM sessions WHERE closed_at IS NULL')
+            .prepare('SELECT rate FROM sessions WHERE closed_at IS NULL')
             .get() as any
-        expect([booked.rate_num, booked.rate_den]).toEqual([2, 1])
+        expect(booked.rate).toBe(2)
     })
 
     it('refuses a target the catalog does not have', async () => {

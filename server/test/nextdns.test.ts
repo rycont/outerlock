@@ -48,7 +48,7 @@ beforeAll(() => {
     database.exec(`
 CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL, groups TEXT NOT NULL) STRICT;
 CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
- closed_at INTEGER, rate_num INTEGER NOT NULL, rate_den INTEGER NOT NULL, wildcard INTEGER NOT NULL) STRICT;
+ closed_at INTEGER, rate REAL NOT NULL, wildcard INTEGER NOT NULL) STRICT;
 CREATE TABLE session_targets (session_id TEXT NOT NULL, entity_name TEXT NOT NULL, PRIMARY KEY(session_id, entity_name)) STRICT;
 CREATE TABLE ledger (id TEXT PRIMARY KEY, at INTEGER NOT NULL, delta_seconds INTEGER NOT NULL,
  kind TEXT NOT NULL, reason TEXT NOT NULL, operation TEXT UNIQUE) STRICT;
@@ -87,8 +87,8 @@ describe('the NextDNS sync', () => {
         ]
         const now = Date.now()
         database
-            .prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?,?)')
-            .run('open', now, now + 60_000, null, 1, 1, 0)
+            .prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?)')
+            .run('open', now, now + 60_000, null, 1, 0)
         database
             .prepare('INSERT INTO session_targets VALUES (?,?)')
             .run('open', 'x.com')
@@ -106,8 +106,8 @@ describe('the NextDNS sync', () => {
         ]
         const now = Date.now()
         database
-            .prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?,?)')
-            .run('open', now, now + 60_000, null, 1, 1, 1)
+            .prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?)')
+            .run('open', now, now + 60_000, null, 1, 1)
         stub()
         await sync(env)
         expect(active('x.com')).toBe(false)
@@ -153,8 +153,8 @@ describe('the NextDNS sync', () => {
         missing = ['x.com']
         const now = Date.now()
         database
-            .prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?,?)')
-            .run('open', now, now + 60_000, null, 1, 1, 1)
+            .prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?)')
+            .run('open', now, now + 60_000, null, 1, 1)
         stub()
         await sync(env)
         expect(calls.some((call) => call.method === 'POST')).toBe(false)

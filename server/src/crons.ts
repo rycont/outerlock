@@ -43,8 +43,7 @@ export async function noon(env: Env, ctx: ExecutionContext) {
             startsAt: now,
             endsAt: now + 20 * 60_000,
             closedAt: null,
-            rateNum: 0,
-            rateDen: 1,
+            rate: 0,
             wildcard: 1,
         })
     ctx.waitUntil(send(env, ctx))

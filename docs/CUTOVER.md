@@ -191,12 +191,16 @@ Until that happens the server has no device to push to, so check `/device` rows
 ## 7b. The first unlock after the cutover
 
 The migrated database starts with the social switch off, and the server does
-not read it. A caller that states no price, which is what the mail command and
-the assistant send, opens at 1x. A caller that states one gets exactly that
-price or `400 invalid_rate`: 1x, the emergency 2x, or a free 0 over the targets
-it names. `GET /unlock` reports the open window's own rate, and 1x while
-nothing is open, because the caller states its own price when it opens. Closing
-the lock is never gated.
+not read it. The rate is one number, the multiple of the seconds a window
+costs; a caller that states none gets 1. The server applies no policy to it:
+any finite, non-negative number is accepted, and the close books
+`floor(open seconds * rate)`, which may leave the balance negative. What 2x or
+a free window means belongs to the client. `GET /unlock` reports the open
+window's own rate, and 1 while nothing is open. Closing is never gated.
+
+`targets` names groups. Every entity carries a group named after itself
+(migration 0004), so naming one entity and naming a group are one request, and
+an unknown group is `400 unknown_target`.
 
 The switch is only storage: turning it off no longer closes an open window. The
 app closes the window itself when it turns the mode off, and the assistant's
