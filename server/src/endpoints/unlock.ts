@@ -12,6 +12,20 @@ import { sessions } from '../schema.ts'
 export const unlock = base
     .route({ method: 'GET', path: '/unlock' })
     .use(owner)
+    .input(
+        valibot.optional(
+            valibot.object({
+                // Whose quote to report while nothing is open. The app's screens
+                // show the social price or the emergency one; the assistant never
+                // states a price, so an unlock it sends always costs 1x.
+                quote: valibot.optional(
+                    valibot.picklist(['app', 'assistant']),
+                    'app',
+                ),
+            }),
+            {},
+        ),
+    )
     .output(
         valibot.object({
             locked: valibot.boolean(),
@@ -31,7 +45,7 @@ export const unlock = base
             asOf: valibot.number(),
         }),
     )
-    .handler(async ({ context }) => {
+    .handler(async ({ input, context }) => {
         const now = Date.now()
         const store = db(context.env)
         const open = await current(store, now)
@@ -52,12 +66,12 @@ export const unlock = base
             locked: open === null,
             relockAt: open?.endsAt ?? null,
             remainingMs: open ? Math.max(0, open.endsAt - now) : null,
-            // The open window's own price, or what opening now would cost: 1x
-            // while the social mode is on, 2x (the emergency unlock) while it is
-            // off. The client shows that price before it asks to open.
+            // The open window's own price, or what opening now would cost the
+            // caller that asks. The app shows that price before it asks to open;
+            // the assistant's unlock states no price and costs 1x either way.
             rate: open
                 ? { num: open.rateNum, den: open.rateDen }
-                : mode?.enabled === 1
+                : input.quote === 'assistant' || mode?.enabled === 1
                   ? { num: 1, den: 1 }
                   : { num: 2, den: 1 },
             targets: opened,

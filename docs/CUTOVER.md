@@ -191,11 +191,14 @@ Until that happens the server has no device to push to, so check `/device` rows
 ## 7b. The first unlock after the cutover
 
 The migrated database starts with social mode off. That does not stop an
-unlock: with the mode off an unlock costs the emergency rate, 2x, and a caller
-that states no price gets exactly that. `GET /unlock` reports the price to open
-now, 1x with the mode on and 2x with it off. A caller that states 1x while the
-mode is off is answered `409 rate_changed` instead of being charged double
-without being told. Closing the lock is never gated.
+unlock and it does not change its price: a caller that states no price, which
+is what the mail command and the assistant send, opens at 1x whether the mode
+is on or off. The mode prices the app's own screens. `GET /unlock` reports what
+opening now would cost the caller that asks: the app gets the social price or,
+with the mode off, the emergency 2x, and `?quote=assistant` gets the 1x an
+unstated unlock costs. A caller that states 1x while the mode is off is answered
+`409 rate_changed` rather than charged differently from what it showed the
+owner. Closing the lock is never gated.
 
 ## 8. Afterwards
 

@@ -69,12 +69,16 @@ describe('the lock', () => {
         ).rejects.toMatchObject({ code: 'CONFLICT' })
     })
 
-    it('prices an unlock at the emergency rate while the social mode is off', async () => {
+    it('opens at 1x while the social mode is off when no price is stated', async () => {
         database.exec("UPDATE feature_state SET enabled = 0 WHERE name = 'social-mode'")
-        // What opening now would cost, before anyone asks to open.
-        const view = await call(router.unlock, undefined, { context: context() })
-        expect(view.rate).toEqual({ num: 2, den: 1 })
-        // A caller that states no price still opens; it pays the emergency rate.
+        // The app's screens quote the emergency price while the mode is off...
+        const app = await call(router.unlock, undefined, { context: context() })
+        expect(app.rate).toEqual({ num: 2, den: 1 })
+        // ...but the assistant states no price, so its unlock costs 1x.
+        const assistant = await call(router.unlock, { quote: 'assistant' }, {
+            context: context(),
+        })
+        expect(assistant.rate).toEqual({ num: 1, den: 1 })
         const until = Date.now() + 60_000
         expect(
             await call(router.unlockSet, { until }, { context: context() }),
@@ -82,7 +86,7 @@ describe('the lock', () => {
         const booked = database
             .prepare('SELECT rate_num, rate_den FROM sessions WHERE closed_at IS NULL')
             .get() as any
-        expect([booked.rate_num, booked.rate_den]).toEqual([2, 1])
+        expect([booked.rate_num, booked.rate_den]).toEqual([1, 1])
         await call(router.unlockSet, { until: 0 }, { context: context() })
         database.exec("UPDATE feature_state SET enabled = 1 WHERE name = 'social-mode'")
     })

@@ -98,9 +98,9 @@ describe('a partial unlock', () => {
         ])
     })
 
-    it('prices an unlock at the emergency rate while the social mode is off', async () => {
+    it('opens at 1x while the social mode is off when no price is stated', async () => {
         database.exec("UPDATE feature_state SET enabled = 0 WHERE name = 'social-mode'")
-        // No stated price, so the mode prices it: 2x while the mode is off.
+        // The mode prices the app's screens; it does not price this unlock.
         const reply = await call(
             router.unlockSet,
             { until: Date.now() + 60_000 },
@@ -110,7 +110,7 @@ describe('a partial unlock', () => {
         const booked = database
             .prepare('SELECT rate_num, rate_den FROM sessions WHERE closed_at IS NULL')
             .get() as any
-        expect([booked.rate_num, booked.rate_den]).toEqual([2, 1])
+        expect([booked.rate_num, booked.rate_den]).toEqual([1, 1])
     })
 
     it('refuses a stated ordinary price while the social mode is off', async () => {

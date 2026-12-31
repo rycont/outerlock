@@ -57,15 +57,18 @@ export const unlockSet = base
             .where(eq(featureState.name, SOCIAL_MODE))
             .get()
         const social = mode?.enabled === 1
-        // The social mode prices an unlock, it does not gate it. While the mode is
-        // on an unlock costs 1x. With it off the same unlock is the emergency one
-        // and costs 2x, which is what a caller that states no price gets.
-        const rate =
-            input.rate ?? (social ? { num: 1, den: 1 } : { num: 2, den: 1 })
-        // A caller that states a price is repeating what it showed the owner, so a
-        // mode change between the screen and the tap cannot silently raise it.
-        const priced = rate.den > 0 && rate.num === 2 * rate.den
-        if (!social && !priced) refuse('CONFLICT', 'rate_changed')
+        // The mode prices the app's own screens. It does not gate an unlock and it
+        // does not price the assistant's: a caller that states no price, which is
+        // what the mail command and the assistant send, opens at 1x whether the
+        // mode is on or off. A caller that states a price is repeating what it
+        // showed the owner, so a mode change between the screen and the tap cannot
+        // raise it silently: 1x is the social rate and needs the mode on, 2x is the
+        // emergency unlock in settings, 0 is a free window.
+        const rate = input.rate ?? { num: 1, den: 1 }
+        const emergency = rate.den > 0 && rate.num === 2 * rate.den
+        const free = rate.num === 0
+        if (input.rate && !emergency && !free && !social)
+            refuse('CONFLICT', 'rate_changed')
         // Opening costs the balance; it cannot be spent into the negative.
         const seconds = Math.floor((input.until - now) / 1000)
         const cost = Math.floor((seconds * rate.num) / rate.den)
