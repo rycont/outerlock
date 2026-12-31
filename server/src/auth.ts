@@ -44,9 +44,6 @@ export async function isOwner(request: Request, env: Env) {
     return Boolean(session && session.expiresAt > Date.now())
 }
 
-/** Until when an install that predates the device secret may still read. */
-const DEFAULT_READ_GRACE_UNTIL = Date.parse('2027-01-07T00:00:00Z')
-
 const deviceToken = (request: Request) =>
     request.headers.get('x-outerlock-device') ??
     request.headers.get('authorization')?.replace(/^Bearer /i, '') ??
@@ -55,8 +52,7 @@ const deviceToken = (request: Request) =>
 /**
  * A device reads what it must enforce. The device carries its own secret, so
  * the catalog and the lock state are not readable by anyone who finds the URL.
- * The owner session is accepted too, and so is an unauthenticated read until
- * LOCKED_GRACE_UNTIL, so an install that predates the secret keeps working.
+ * The owner session is accepted too.
  */
 export const device = base.middleware(async ({ context, next }) => {
     // The mail entry point already verified the sender.
@@ -73,12 +69,8 @@ export const device = base.middleware(async ({ context, next }) => {
         if (row) return next({ context: { ...context, deviceId: row.id } })
         return refuse('UNAUTHORIZED', 'not_authorized')
     }
-    // A committed deadline, so no deploy can drop it by forgetting an env var.
-    const grace = env.LOCKED_GRACE_UNTIL
-        ? Number(env.LOCKED_GRACE_UNTIL)
-        : DEFAULT_READ_GRACE_UNTIL
-    if (Number.isFinite(grace) && grace > 0 && Date.now() < grace)
-        return next({ context })
+    // The read needs the device's own secret or the owner session. There is no
+    // grace window: a deploy cannot reopen one, because none exists.
     return refuse('UNAUTHORIZED', 'not_authorized')
 })
 
