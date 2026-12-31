@@ -2,10 +2,7 @@ import * as valibot from 'valibot'
 import { base, owner, refuse } from '../auth.ts'
 import { db } from '../db.ts'
 import { featureState } from '../schema.ts'
-import { FEATURES, SOCIAL_MODE } from '../features.ts'
-import { close, current } from '../state.ts'
-import { send } from '../fcm.ts'
-import { sync } from '../nextdns.ts'
+import { FEATURES } from '../features.ts'
 
 /** PUT /feature-state {name, enabled}: set one switch. */
 export const featureSet = base
@@ -36,12 +33,5 @@ export const featureSet = base
                 target: featureState.name,
                 set: { enabled: input.enabled ? 1 : 0, updatedAt: now },
             })
-        // Turning the mode off closes what it allowed; nothing else closes here.
-        if (!input.enabled && input.name === SOCIAL_MODE) {
-            const open = await current(store)
-            if (open) await close(store, open, now)
-            context.ctx.waitUntil(send(context.env, context.ctx))
-            context.ctx.waitUntil(sync(context.env))
-        }
         return { name: input.name, enabled: input.enabled }
     })

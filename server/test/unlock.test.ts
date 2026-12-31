@@ -63,22 +63,34 @@ describe('the lock', () => {
         await expect(
             call(
                 router.unlockSet,
-                { until: Date.now() + 3_600_000, rate: { num: 600, den: 1 } },
+                { until: Date.now() + 3_600_000, rate: { num: 2, den: 1 } },
                 { context: context() },
             ),
         ).rejects.toMatchObject({ code: 'CONFLICT' })
     })
 
-    it('opens at 1x while the social mode is off when no price is stated', async () => {
+    it('refuses a price that is not free, 1x or 2x', async () => {
+        await expect(
+            call(
+                router.unlockSet,
+                { until: Date.now() + 60_000, rate: { num: 600, den: 1 } },
+                { context: context() },
+            ),
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+        await expect(
+            call(
+                router.unlockSet,
+                { until: Date.now() + 60_000, rate: { num: 1, den: 0 } },
+                { context: context() },
+            ),
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    })
+
+    it('opens at 1x when no price is stated, whatever the switches say', async () => {
         database.exec("UPDATE feature_state SET enabled = 0 WHERE name = 'social-mode'")
-        // The app's screens quote the emergency price while the mode is off...
-        const app = await call(router.unlock, undefined, { context: context() })
-        expect(app.rate).toEqual({ num: 2, den: 1 })
-        // ...but the assistant states no price, so its unlock costs 1x.
-        const assistant = await call(router.unlock, { quote: 'assistant' }, {
-            context: context(),
-        })
-        expect(assistant.rate).toEqual({ num: 1, den: 1 })
+        // With nothing open there is no price to quote; the caller states one.
+        const view = await call(router.unlock, undefined, { context: context() })
+        expect(view.rate).toEqual({ num: 1, den: 1 })
         const until = Date.now() + 60_000
         expect(
             await call(router.unlockSet, { until }, { context: context() }),
@@ -88,18 +100,6 @@ describe('the lock', () => {
             .get() as any
         expect([booked.rate_num, booked.rate_den]).toEqual([1, 1])
         await call(router.unlockSet, { until: 0 }, { context: context() })
-        database.exec("UPDATE feature_state SET enabled = 1 WHERE name = 'social-mode'")
-    })
-
-    it('refuses a stated ordinary price while the social mode is off', async () => {
-        database.exec("UPDATE feature_state SET enabled = 0 WHERE name = 'social-mode'")
-        await expect(
-            call(
-                router.unlockSet,
-                { until: Date.now() + 60_000, rate: { num: 1, den: 1 } },
-                { context: context() },
-            ),
-        ).rejects.toMatchObject({ code: 'CONFLICT' })
         database.exec("UPDATE feature_state SET enabled = 1 WHERE name = 'social-mode'")
     })
 
@@ -129,25 +129,29 @@ describe('the lock', () => {
         expect((rows[0] as any).delta_seconds).toBeLessThanOrEqual(0)
     })
 
-    it('closes what it allowed when the mode is switched off', async () => {
+    it('opens a free window over the targets it names, never everything', async () => {
+        await expect(
+            call(
+                router.unlockSet,
+                { until: Date.now() + 120_000, rate: { num: 0, den: 1 } },
+                { context: context() },
+            ),
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
         const until = Date.now() + 120_000
         await call(
             router.unlockSet,
-            { until, rate: { num: 0, den: 1 } },
+            { until, targets: ['vp'], rate: { num: 0, den: 1 } },
             { context: context() },
         )
+        const view = await call(router.unlock, undefined, { context: context() })
+        expect(view.locked).toBe(false)
+        expect(view.rate).toEqual({ num: 0, den: 1 })
+        expect(view.targets.map((row: any) => row.name)).toEqual(['vp'])
+        // A switch is storage: turning it off does not close the window.
+        await call(router.featureClear, { name: 'social-mode' }, { context: context() })
         expect((await call(router.unlock, undefined, { context: context() })).locked).toBe(false)
-        await call(
-            router.featureClear,
-            { name: 'social-mode' },
-            { context: context() },
-        )
-        expect((await call(router.unlock, undefined, { context: context() })).locked).toBe(true)
-        await call(
-            router.featureSet,
-            { name: 'social-mode', enabled: true },
-            { context: context() },
-        )
+        await call(router.unlockSet, { until: 0 }, { context: context() })
+        await call(router.featureSet, { name: 'social-mode', enabled: true }, { context: context() })
     })
 
     it('keeps the balance through the balance endpoint', async () => {

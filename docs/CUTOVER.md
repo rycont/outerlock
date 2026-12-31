@@ -64,7 +64,7 @@ of `server/scripts/deploy.sh` once the cutover has succeeded.
 
 Check afterwards: `entities` holds every lock target with its kind, `sessions`
 holds the one live session, `ledger` has the same balance as before, and
-`feature_state` still says whether social mode is on.
+`feature_state` still holds the social switch the app reads.
 
 ## 4. Deploy
 
@@ -190,15 +190,17 @@ Until that happens the server has no device to push to, so check `/device` rows
 
 ## 7b. The first unlock after the cutover
 
-The migrated database starts with social mode off. That does not stop an
-unlock and it does not change its price: a caller that states no price, which
-is what the mail command and the assistant send, opens at 1x whether the mode
-is on or off. The mode prices the app's own screens. `GET /unlock` reports what
-opening now would cost the caller that asks: the app gets the social price or,
-with the mode off, the emergency 2x, and `?quote=assistant` gets the 1x an
-unstated unlock costs. A caller that states 1x while the mode is off is answered
-`409 rate_changed` rather than charged differently from what it showed the
-owner. Closing the lock is never gated.
+The migrated database starts with the social switch off, and the server does
+not read it. A caller that states no price, which is what the mail command and
+the assistant send, opens at 1x. A caller that states one gets exactly that
+price or `400 invalid_rate`: 1x, the emergency 2x, or a free 0 over the targets
+it names. `GET /unlock` reports the open window's own rate, and 1x while
+nothing is open, because the caller states its own price when it opens. Closing
+the lock is never gated.
+
+The switch is only storage: turning it off no longer closes an open window. The
+app closes the window itself when it turns the mode off, and the assistant's
+off command has to send `unlockSet` with `until: 0` after `featureSet`.
 
 ## 8. Afterwards
 
