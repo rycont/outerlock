@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { authenticationOptions, logout, mintEnrolment } from '../src/passkeys.ts'
+import {
+    authenticationOptions,
+    authenticationVerify,
+    logout,
+    mintEnrolment,
+} from '../src/passkeys.ts'
 import { d1 } from './d1.ts'
 
 const env = () => {
@@ -58,5 +63,54 @@ describe('authentication options', () => {
         expect(cookie).toContain('Secure')
         expect(cookie).toContain(body.challenge)
         expect(body.userVerification).toBe('required')
+    })
+})
+
+describe('authentication verify', () => {
+    it('accepts the assertion the phone sends without a wrapper', async () => {
+        const { env: bound, database } = env()
+        bound.PASSKEY_ORIGIN = 'https://outerlock.example.com'
+        const challenge = 'C'.repeat(43)
+        database
+            .prepare('INSERT INTO passkey_challenges VALUES (?,?,?)')
+            .run(challenge, 'authentication', Date.now() + 300_000)
+        database
+            .prepare(
+                'INSERT INTO passkey_credentials (id, public_key, counter, created_at) VALUES (?,?,?,?)',
+            )
+            .run('cred-1', 'AAAA', 0, Date.now())
+        const clientData = btoa(
+            JSON.stringify({
+                challenge,
+                origin: 'https://outerlock.example.com',
+                type: 'webauthn.get',
+            }),
+        )
+        const assertion = {
+            id: 'cred-1',
+            rawId: 'cred-1',
+            type: 'public-key',
+            response: {
+                clientDataJSON: clientData,
+                authenticatorData: 'AAAA',
+                signature: 'AAAA',
+                userHandle: null,
+            },
+        }
+        // The fixture's signature is fake, so verification itself throws. What
+        // matters is that the unwrapped shape got as far as reading the
+        // challenge: a consumed row proves the body was understood.
+        await authenticationVerify(
+            new Request(
+                'https://outerlock.example.com/auth/passkeys/login/verify',
+                { method: 'POST', body: JSON.stringify(assertion) },
+            ),
+            bound,
+        ).catch(() => {})
+        expect(
+            database
+                .prepare('SELECT count(*) AS n FROM passkey_challenges')
+                .get(),
+        ).toEqual({ n: 0 })
     })
 })

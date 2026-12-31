@@ -90,6 +90,8 @@ struct Controller {
     catalog_packages: std::collections::BTreeSet<String>,
     /// Entries ticked in the unlock sheet. Empty means "everything".
     chosen: std::collections::BTreeSet<String>,
+    /// Which check refused the last login attempt, so the screen can name it.
+    login_problem: Option<String>,
 }
 
 pub fn run(
@@ -121,6 +123,7 @@ fn run_with_api(
             open_packages: std::collections::BTreeSet::new(),
             catalog_packages: std::collections::BTreeSet::new(),
             chosen: std::collections::BTreeSet::new(),
+            login_problem: None,
         };
         // A saved session decides the first screen. This reads local storage only:
         // the window opens signed in instead of showing the sign-in card while the
@@ -193,6 +196,15 @@ impl Controller {
                         .checked_sub(now)
                         .filter(|ms| (1..=120_000).contains(ms))
                         .ok_or(Error::Malformed)?;
+                    if let Err(problem) = crate::passkey::check_login_options(
+                        &options.flow_id,
+                        &options.public_key,
+                        remaining as i64,
+                    ) {
+                        self.login_problem = Some(problem.to_owned());
+                        return Err(Error::Malformed);
+                    }
+                    self.login_problem = None;
                     LoginAttempt::start(
                         options.flow_id,
                         options.public_key,
@@ -200,7 +212,10 @@ impl Controller {
                     )
                 })();
                 let Ok(attempt) = new else {
-                    self.view.status = "로그인을 시작하지 못했어요. 다시 로그인해 보세요.".into();
+                    self.view.status = format!(
+                        "로그인을 시작하지 못했어요 ({}). 다시 로그인해 보세요.",
+                        self.login_problem.as_deref().unwrap_or("network")
+                    );
                     return Ok(());
                 };
                 if self

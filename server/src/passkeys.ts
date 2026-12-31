@@ -179,8 +179,18 @@ export async function authenticationOptions(env: Env) {
 }
 
 export async function authenticationVerify(request: Request, env: Env) {
-    const { response } = (await request.json()) as { response?: any }
-    if (!response) return fail('missing response')
+    // The browser page wraps the assertion as {response: ...}; the phone sends
+    // the Credential Manager JSON as it is, which carries its own "response"
+    // member. A wrapper has no top-level id, so that is what tells them apart.
+    const body = (await request.json()) as { response?: any; id?: unknown }
+    const response =
+        body.id === undefined &&
+        body.response &&
+        typeof body.response === 'object'
+            ? body.response
+            : body
+    if (!response || typeof response !== 'object')
+        return fail('missing response')
     const client = JSON.parse(
         atob(
             String(response.response?.clientDataJSON ?? '')
