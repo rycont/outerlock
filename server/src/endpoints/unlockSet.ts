@@ -13,18 +13,43 @@ import { sync } from '../nextdns.ts'
  * books what was actually open.
  */
 export const unlockSet = base
-    .route({ method: 'POST', path: '/unlock' })
+    .route({
+        method: 'POST',
+        path: '/unlock',
+        summary: 'Open or close the lock',
+        description:
+            'Opens until the given time over the named groups, or closes now by naming a time that is not in the future. The close books the seconds that were actually open.',
+    })
     .use(owner)
     .input(
         valibot.strictObject({
-            until: valibot.number(),
+            until: valibot.pipe(
+                valibot.number(),
+                valibot.description(
+                    'Unix ms the window ends. At or before now closes the open window instead.',
+                ),
+            ),
             // Omitted opens everything (the wildcard). A list opens exactly those
             // catalog entries, which is what a partial unlock is.
-            targets: valibot.optional(valibot.array(valibot.string())),
+            targets: valibot.optional(
+                valibot.pipe(
+                    valibot.array(valibot.string()),
+                    valibot.description(
+                        'Group names to open. Every entity carries its own name as a group. Omit for everything.',
+                    ),
+                ),
+            ),
             // Stated only when the caller is repeating a price it showed the
             // owner. Left out, the server prices the unlock itself.
             // The multiple of the seconds the window costs. Left out, 1.
-            rate: valibot.optional(valibot.number()),
+            rate: valibot.optional(
+                valibot.pipe(
+                    valibot.number(),
+                    valibot.description(
+                        'Multiple of the open seconds the window costs. Omitted means 1.',
+                    ),
+                ),
+            ),
         }),
     )
     .output(

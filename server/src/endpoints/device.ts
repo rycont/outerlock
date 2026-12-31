@@ -7,15 +7,25 @@ import { devices } from '../schema.ts'
 
 /** POST /device {platform, fcmToken}: remember where to push. */
 export const device = base
-    .route({ method: 'POST', path: '/device' })
+    .route({
+        method: 'POST',
+        path: '/device',
+        summary: 'Register a device',
+        description:
+            'Stores the push token of a device and returns the secret it reads the lock with.',
+    })
     .use(owner)
     .input(
         valibot.strictObject({
-            platform: valibot.picklist(['android', 'linux']),
+            platform: valibot.pipe(
+                valibot.picklist(['android', 'linux']),
+                valibot.description('Platform the push token belongs to.'),
+            ),
             fcmToken: valibot.pipe(
                 valibot.string(),
                 valibot.minLength(16),
                 valibot.maxLength(4096),
+                valibot.description('FCM push token the device received.'),
             ),
         }),
     )

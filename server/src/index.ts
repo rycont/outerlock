@@ -6,6 +6,8 @@ import { serveMcp } from './mcp.ts'
 import {
     authorizationServer,
     authorize,
+    hasOAuthToken,
+    hasOwnerSession,
     protectedResource,
     register,
     token,
@@ -28,6 +30,7 @@ export default {
         const answered = await serveApi(request, env, ctx)
         if (answered) return answered
         const url = new URL(request.url)
+        const origin = (target: Env) => new URL(target.PASSKEY_ORIGIN).origin
         if (url.pathname === '/.well-known/assetlinks.json') {
             if (new URL(env.PASSKEY_ORIGIN).origin !== url.origin)
                 return new Response('not found', { status: 404 })
@@ -38,13 +41,36 @@ export default {
                 },
             })
         }
-        if (url.pathname === '/mcp') return serveMcp(request, env, ctx)
+        if (url.pathname === '/mcp') {
+            // An unauthenticated MCP request answers 401 with the resource
+            // metadata, which is what makes a client start the OAuth flow.
+            const owner =
+                (await hasOwnerSession(request, env)) ||
+                (await hasOAuthToken(request, env))
+            if (!owner)
+                return new Response(JSON.stringify({ error: 'unauthorized' }), {
+                    status: 401,
+                    headers: {
+                        'content-type': 'application/json; charset=utf-8',
+                        'cache-control': 'no-store',
+                        'www-authenticate': `Bearer resource_metadata="${origin(env)}/.well-known/oauth-protected-resource/mcp", scope="owner"`,
+                    },
+                })
+            return serveMcp(request, env, ctx)
+        }
         if (url.pathname === '/.well-known/oauth-authorization-server')
             return Response.json(authorizationServer(env), {
                 headers: { 'cache-control': 'no-store' },
             })
-        if (url.pathname === '/.well-known/oauth-protected-resource')
+        if (
+            url.pathname === '/.well-known/oauth-protected-resource' ||
+            url.pathname === '/.well-known/oauth-protected-resource/mcp'
+        )
             return Response.json(protectedResource(env), {
+                headers: { 'cache-control': 'no-store' },
+            })
+        if (url.pathname === '/.well-known/openid-configuration')
+            return Response.json(authorizationServer(env), {
                 headers: { 'cache-control': 'no-store' },
             })
         if (url.pathname === '/register') return register(request, env)

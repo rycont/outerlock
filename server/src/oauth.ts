@@ -56,6 +56,17 @@ const json = (body: unknown, status = 200) =>
         },
     })
 
+const preflight = () =>
+    new Response(null, {
+        status: 204,
+        headers: {
+            'access-control-allow-origin': '*',
+            'access-control-allow-methods': 'POST, OPTIONS',
+            'access-control-allow-headers': 'content-type, authorization',
+            'access-control-max-age': '86400',
+        },
+    })
+
 const fail = (error: string, description: string, status = 400) =>
     json({ error, error_description: description }, status)
 
@@ -144,6 +155,7 @@ const escape = (value: string) =>
 
 /** POST /register: RFC 7591 dynamic client registration. */
 export async function register(request: Request, env: Env) {
+    if (request.method === 'OPTIONS') return preflight()
     if (request.method !== 'POST')
         return fail('invalid_request', 'POST only', 405)
     let body: any
@@ -313,6 +325,7 @@ ${fields}
 
 /** POST /token: authorization_code with PKCE, or a rotating refresh token. */
 export async function token(request: Request, env: Env) {
+    if (request.method === 'OPTIONS') return preflight()
     if (request.method !== 'POST')
         return fail('invalid_request', 'POST only', 405)
     const form = new URLSearchParams(await request.text())

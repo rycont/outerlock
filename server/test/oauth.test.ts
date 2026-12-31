@@ -4,6 +4,7 @@
 import { call } from '@orpc/server'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { router } from '../src/api.ts'
+import worker from '../src/index.ts'
 import { authorize, register, token } from '../src/oauth.ts'
 import { d1 } from './d1.ts'
 
@@ -224,5 +225,64 @@ describe('the owner approves with the passkey session', () => {
         )
         expect(exchanged.status).toBe(400)
         expect(((await exchanged.json()) as any).error).toBe('invalid_grant')
+    })
+})
+
+
+describe('the MCP endpoint', () => {
+    const rpc = (body: unknown, headers: Record<string, string> = {}) =>
+        new Request(`${ORIGIN}/mcp`, {
+            method: 'POST',
+            headers: {
+                'content-type': 'application/json',
+                accept: 'application/json, text/event-stream',
+                ...headers,
+            },
+            body: JSON.stringify(body),
+        })
+
+    const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as any
+
+    it('answers 401 with the resource metadata when it has no credential', async () => {
+        const response = await worker.fetch(
+            rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+            env,
+            ctx,
+        )
+        expect(response.status).toBe(401)
+        const challenge = response.headers.get('www-authenticate') ?? ''
+        expect(challenge).toContain('resource_metadata=')
+        expect(challenge).toContain('/.well-known/oauth-protected-resource/mcp')
+    })
+
+    it('lists tools with their real input schemas once the owner is known', async () => {
+        const response = await worker.fetch(
+            rpc(
+                { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+                { cookie: `__Host-outerlock-session=${SESSION}` },
+            ),
+            env,
+            ctx,
+        )
+        expect(response.status).toBe(200)
+        const text = await response.text()
+        // The handler streams server-sent events; the payload is the data line.
+        const payload = text
+            .split('\n')
+            .filter((line) => line.startsWith('data: '))
+            .map((line) => line.slice('data: '.length))
+            .pop()
+        const body = JSON.parse(payload ?? text)
+        const tools = body.result?.tools ?? []
+        const names = tools.map((tool: any) => tool.name)
+        expect(names).toContain('unlockSet')
+        expect(names).toContain('featureSet')
+        const unlockSet = tools.find((tool: any) => tool.name === 'unlockSet')
+        const properties = unlockSet.inputSchema.properties ?? {}
+        expect(Object.keys(properties).sort()).toEqual(['rate', 'targets', 'until'])
+        expect(properties.until.description).toContain('Unix ms')
+        expect(properties.rate.type).toBe('number')
+        expect(properties.targets.type).toBe('array')
+        expect(unlockSet.inputSchema.required ?? []).toContain('until')
     })
 })

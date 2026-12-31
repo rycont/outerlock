@@ -7,7 +7,13 @@ import { sessions } from '../schema.ts'
 
 /** GET /unlock: the session view the app renders. */
 export const unlock = base
-    .route({ method: 'GET', path: '/unlock' })
+    .route({
+        method: 'GET',
+        path: '/unlock',
+        summary: 'Read the open window',
+        description:
+            'What is open, until when, its rate, and the entries it covers.',
+    })
     .use(owner)
     .output(
         valibot.object({

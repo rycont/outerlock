@@ -6,15 +6,28 @@ import { ledger } from '../schema.ts'
 
 /** POST /balance {deltaSeconds, reason}: one owner entry. */
 export const balanceAppend = base
-    .route({ method: 'POST', path: '/balance' })
+    .route({
+        method: 'POST',
+        path: '/balance',
+        summary: 'Add one ledger entry',
+        description:
+            'Adds or removes seconds on the balance with a reason. The same operation id is booked once.',
+    })
     .use(owner)
     .input(
         valibot.strictObject({
-            deltaSeconds: valibot.pipe(valibot.number(), valibot.integer()),
+            deltaSeconds: valibot.pipe(
+                valibot.number(),
+                valibot.integer(),
+                valibot.description(
+                    'Seconds to add (positive) or take away (negative).',
+                ),
+            ),
             reason: valibot.pipe(
                 valibot.string(),
                 valibot.minLength(1),
                 valibot.maxLength(500),
+                valibot.description('Why this entry exists, for the ledger.'),
             ),
             // The same operation twice is one entry. A mail delivery that is
             // retried carries the same Message-ID, so it lands here as well.

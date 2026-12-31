@@ -2,10 +2,15 @@
 // authorization, so a tool call is exactly as privileged as the HTTP call.
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server'
 import { McpRegistrar } from '@orpc/mcp'
+import { ValibotToJsonSchemaConverter } from '@orpc/valibot'
 import { router } from './api.ts'
 import type { ApiContext } from './auth.ts'
 
-const registrar = new McpRegistrar(router)
+// Without a converter every tool advertises an empty object, because a valibot
+// schema is not a Standard JSON Schema on its own.
+const registrar = new McpRegistrar(router, {
+    converters: [new ValibotToJsonSchemaConverter()],
+})
 
 export async function serveMcp(
     request: Request,

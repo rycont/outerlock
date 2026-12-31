@@ -9,9 +9,19 @@ export const featureClear = base
     .route({
         method: 'DELETE',
         path: '/feature-state',
+        summary: 'Turn a switch off',
+        description:
+            'Turns a switch off. The server stores it; the app reads it and picks its screens.',
     })
     .use(owner)
-    .input(valibot.object({ name: valibot.string() }))
+    .input(
+        valibot.object({
+            name: valibot.pipe(
+                valibot.string(),
+                valibot.description('Switch name to turn off.'),
+            ),
+        }),
+    )
     .output(
         valibot.object({ name: valibot.string(), enabled: valibot.boolean() }),
     )

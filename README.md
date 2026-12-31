@@ -61,6 +61,8 @@ $ curl -s -X POST https://outerlock.example.com/unlock \
 - `GET /authorize` — 소유자 승인 화면. 세션이 없으면 `/auth/passkeys?return=...`로 패스키 로그인을 안내하고, 로그인하면 그 화면으로 돌아온다. `POST /authorize`에 `decision=allow`면 `code`를 붙여 `redirect_uri`로 303.
 - `POST /token` — `authorization_code` + PKCE S256, 또는 회전하는 `refresh_token`. 액세스 토큰 1시간, 리프레시 30일.
 - `/mcp`와 소유자 REST 경로는 `Authorization: Bearer <액세스 토큰>`을 패스키 세션과 똑같이 소유자로 인정한다. 기존 패스키 세션(Bearer/쿠키)도 그대로 동작한다.
+- 자격 증명 없는 `/mcp` 요청은 401과 함께 `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/mcp", scope="owner"`를 돌려준다. 클라이언트는 이 값으로 OAuth를 시작한다.
+- 도구의 입력 스키마는 oRPC MCP 어댑터(`@orpc/mcp`)가 `@orpc/valibot` 변환기로 valibot 스키마를 JSON Schema로 바꿔 노출한다. 필드마다 설명이 붙는다.
 
 절차 이름은 `server/src/endpoints/`의 파일 이름 그대로다. `locked`, `unlock`,
 `unlockSet`, `featureState`, `featureSet`, `featureClear`, `balanceView`,

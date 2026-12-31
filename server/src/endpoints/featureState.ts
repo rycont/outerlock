@@ -15,6 +15,9 @@ export const featureState = base
     .route({
         method: 'GET',
         path: '/feature-state',
+        summary: 'Read the switches',
+        description:
+            'The switches the app reads to decide what to show, such as social mode.',
     })
     .use(owner)
     .output(

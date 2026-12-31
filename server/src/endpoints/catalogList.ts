@@ -9,7 +9,13 @@ import { catalog } from '../state.ts'
  * release; /locked only names what must be locked right now.
  */
 export const catalogList = base
-    .route({ method: 'GET', path: '/catalog' })
+    .route({
+        method: 'GET',
+        path: '/catalog',
+        summary: 'List the catalog',
+        description:
+            "Everything the server manages, with each entry's kind and groups.",
+    })
     .use(device)
     .output(
         valibot.array(

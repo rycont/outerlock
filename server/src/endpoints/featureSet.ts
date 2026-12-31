@@ -6,12 +6,26 @@ import { FEATURES } from '../features.ts'
 
 /** PUT /feature-state {name, enabled}: set one switch. */
 export const featureSet = base
-    .route({ method: 'PUT', path: '/feature-state' })
+    .route({
+        method: 'PUT',
+        path: '/feature-state',
+        summary: 'Set a switch',
+        description:
+            'Turns a switch on or off. The server stores it; the app reads it and picks its screens.',
+    })
     .use(owner)
     .input(
         valibot.strictObject({
-            name: valibot.string(),
-            enabled: valibot.boolean(),
+            name: valibot.pipe(
+                valibot.string(),
+                valibot.description(
+                    'Switch name. The only one is social-mode.',
+                ),
+            ),
+            enabled: valibot.pipe(
+                valibot.boolean(),
+                valibot.description('Whether the switch is on.'),
+            ),
         }),
     )
     .output(
