@@ -222,10 +222,11 @@ impl Controller {
                     .is_some_and(|login| login.flow_id() == flow_id)
                 {
                     self.login = None;
-                    if !cancelled {
-                        self.view.status =
-                            "패스키로 본인인지 확인하지 못했어요. 다시 로그인해 보세요.".into();
-                    }
+                    self.view.status = if cancelled {
+                        "패스키 확인을 취소했어요.".into()
+                    } else {
+                        "패스키로 본인인지 확인하지 못했어요. 다시 로그인해 보세요.".into()
+                    };
                 }
             }
             Command::Home => {
