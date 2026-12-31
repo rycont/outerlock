@@ -5,7 +5,7 @@ umask 077
 cd server
 test ! -e cloudflare.config.ts
 trap 'rm -f cloudflare.config.ts' EXIT
-python3 ../ci/worker-fixture-config.py > cloudflare.config.ts
+python3 ../tooling/worker-fixture-config.py > cloudflare.config.ts
 unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
 npm ci --ignore-scripts --no-audit --no-fund
 # main은 index.html이 없다(패스키 페이지를 ?raw로 인라인한다). `cf build`는
