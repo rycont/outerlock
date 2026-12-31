@@ -194,8 +194,37 @@ impl Api {
     ) -> Result<T, Error> {
         Self::decode(self.http(path, Some(token), Some(data))?)
     }
-    pub fn lock_state(&self) -> Result<LockState, Error> {
-        let (status, raw) = self.http("/locked", None, None)?;
+    /// What the device must enforce. The device reads it with its own secret, so
+    /// this works with no session at all; an owner session is accepted too.
+    pub fn lock_state(
+        &self,
+        bearer: Option<&AccessToken>,
+        device_secret: Option<&str>,
+    ) -> Result<LockState, Error> {
+        if device_secret.is_some_and(|secret| !opaque_id(secret)) {
+            return Err(Error::Credentials);
+        }
+        let url = format!("{}/locked", self.1);
+        let header = bearer.map(|token| Zeroizing::new(format!("Bearer {}", token.raw.as_str())));
+        let mut builder = self
+            .0
+            .get(&url)
+            .header("accept", "application/json")
+            .header("cache-control", "no-cache");
+        if let Some(h) = &header {
+            builder = builder.header("authorization", h.as_str());
+        }
+        if let Some(secret) = device_secret {
+            builder = builder.header("x-outerlock-device", secret);
+        }
+        let mut response = builder.call().map_err(|_| Error::Network)?;
+        let status = response.status().as_u16();
+        let raw = response
+            .body_mut()
+            .with_config()
+            .limit(262_144)
+            .read_to_string()
+            .map_err(|_| Error::Malformed)?;
         if status != 200 {
             return Err(Error::Http(status));
         }

@@ -508,7 +508,10 @@ impl Controller {
                 self.catalog_packages = names.into_iter().collect();
             }
         }
-        let state = match self.api.lock_state() {
+        let state = match self
+            .api
+            .lock_state(self.token.as_ref(), self.platform.device_secret().as_deref())
+        {
             Ok(state) => state,
             Err(_) => {
                 // 서버 판단을 못 받았으면 기기 적용도 하지 못한 것이다.
@@ -634,7 +637,7 @@ pub fn phone_home_arrival(platform: &dyn Platform, id: &str) -> Result<(), Error
 #[cfg(target_os = "android")]
 fn phone_reconcile(api: &Api, platform: &dyn Platform, notify: bool) -> Result<bool, Error> {
     let _guard = POLICY_APPLY.lock().map_err(|_| Error::Store)?;
-    let policy = match api.lock_state() {
+    let policy = match api.lock_state(None, platform.device_secret().as_deref()) {
         Ok(policy) => policy,
         Err(error) => {
             crate::alog!("reconcile: lock state failed: {error:?}");
