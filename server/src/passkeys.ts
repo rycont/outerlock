@@ -170,7 +170,12 @@ export async function authenticationOptions(env: Env) {
         userVerification: 'required',
     })
     await remember(env, options.challenge, 'authentication')
-    return json(options)
+    // The app names the flow it started by this cookie and sends it back with
+    // the assertion. Without it the app refuses the attempt before it ever asks
+    // the phone for a passkey.
+    return json(options, 200, {
+        'set-cookie': `__Host-outerlock-passkey-flow=${options.challenge}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=300`,
+    })
 }
 
 export async function authenticationVerify(request: Request, env: Env) {

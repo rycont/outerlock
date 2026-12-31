@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { logout, mintEnrolment } from '../src/passkeys.ts'
+import { authenticationOptions, logout, mintEnrolment } from '../src/passkeys.ts'
 import { d1 } from './d1.ts'
 
 const env = () => {
@@ -16,6 +16,7 @@ CREATE TABLE passkey_sessions (token TEXT PRIMARY KEY, expires_at INTEGER NOT NU
 describe('logout', () => {
     it('drops the session and clears the cookie', async () => {
         const { env: bound, database } = env()
+        bound.PASSKEY_ORIGIN = 'https://outerlock.example.com'
         database.prepare('INSERT INTO passkey_sessions VALUES (?, ?)').run('S'.repeat(43), Date.now() + 60_000)
         const response = await logout(
             new Request('https://outerlock.rycont.workers.dev/auth/passkeys/logout', {
@@ -40,5 +41,22 @@ describe('enrolment', () => {
             .get(registrationToken) as any
         expect(row.expires_at - Date.now()).toBeLessThanOrEqual(30 * 60_000)
         expect(row.expires_at - Date.now()).toBeGreaterThan(29 * 60_000)
+    })
+})
+
+describe('authentication options', () => {
+    it('names the flow the app will send back', async () => {
+        const { env: bound, database } = env()
+        bound.PASSKEY_ORIGIN = 'https://outerlock.example.com'
+        database
+            .prepare('INSERT INTO passkey_credentials (id, public_key, counter, created_at) VALUES (?,?,?,?)')
+            .run('cred-1', 'AAAA', 0, Date.now())
+        const response = await authenticationOptions(bound)
+        const cookie = response.headers.get('set-cookie') ?? ''
+        const body = (await response.json()) as any
+        expect(cookie).toContain('__Host-outerlock-passkey-flow=')
+        expect(cookie).toContain('Secure')
+        expect(cookie).toContain(body.challenge)
+        expect(body.userVerification).toBe('required')
     })
 })
