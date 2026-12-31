@@ -165,7 +165,9 @@ export async function authenticationOptions(env: Env) {
         allowCredentials: existing.map((credential) => ({
             id: credential.id,
         })),
-        userVerification: 'preferred',
+        // The app refuses an attempt whose options ask for less than a real
+        // user check, so the server asks for exactly that.
+        userVerification: 'required',
     })
     await remember(env, options.challenge, 'authentication')
     return json(options)
