@@ -190,10 +190,12 @@ Until that happens the server has no device to push to, so check `/device` rows
 
 ## 7b. The first unlock after the cutover
 
-The migrated database starts with social mode off, so `POST /unlock` answers
-`409 social_mode_off` until the feature is enabled. That is expected: enable it
-with `featureSet` (mail or HTTP), then retry the unlock. Closing the lock is
-never gated.
+The migrated database starts with social mode off. That does not stop an
+unlock: with the mode off an unlock costs the emergency rate, 2x, and a caller
+that states no price gets exactly that. `GET /unlock` reports the price to open
+now, 1x with the mode on and 2x with it off. A caller that states 1x while the
+mode is off is answered `409 rate_changed` instead of being charged double
+without being told. Closing the lock is never gated.
 
 ## 8. Afterwards
 

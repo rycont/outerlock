@@ -24,15 +24,13 @@ export const unlockSet = base
             // Omitted opens everything (the wildcard). A list opens exactly those
             // catalog entries, which is what a partial unlock is.
             targets: valibot.optional(valibot.array(valibot.string())),
+            // Stated only when the caller is repeating a price it showed the
+            // owner. Left out, the server prices the unlock itself.
             rate: valibot.optional(
                 valibot.object({
                     num: valibot.number(),
                     den: valibot.number(),
                 }),
-                {
-                    num: 1,
-                    den: 1,
-                },
             ),
         }),
     )
@@ -53,18 +51,21 @@ export const unlockSet = base
             return { locked: true, relockAt: null }
         }
         if (open) await close(store, open, now)
-        const rate = input.rate ?? { num: 1, den: 1 }
-        // The social mode is what allows an ordinary unlock. The emergency
-        // unlock in settings is its own path and is charged double, so it works
-        // whether the mode is on or not.
-        const emergency = rate.den > 0 && rate.num === 2 * rate.den
         const mode = await store
             .select()
             .from(featureState)
             .where(eq(featureState.name, SOCIAL_MODE))
             .get()
-        if (!emergency && mode?.enabled !== 1)
-            refuse('CONFLICT', 'social_mode_off')
+        const social = mode?.enabled === 1
+        // The social mode prices an unlock, it does not gate it. While the mode is
+        // on an unlock costs 1x. With it off the same unlock is the emergency one
+        // and costs 2x, which is what a caller that states no price gets.
+        const rate =
+            input.rate ?? (social ? { num: 1, den: 1 } : { num: 2, den: 1 })
+        // A caller that states a price is repeating what it showed the owner, so a
+        // mode change between the screen and the tap cannot silently raise it.
+        const priced = rate.den > 0 && rate.num === 2 * rate.den
+        if (!social && !priced) refuse('CONFLICT', 'rate_changed')
         // Opening costs the balance; it cannot be spent into the negative.
         const seconds = Math.floor((input.until - now) / 1000)
         const cost = Math.floor((seconds * rate.num) / rate.den)

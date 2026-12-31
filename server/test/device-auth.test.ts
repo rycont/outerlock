@@ -98,12 +98,27 @@ describe('a partial unlock', () => {
         ])
     })
 
-    it('opens nothing ordinary while the social mode is off', async () => {
+    it('prices an unlock at the emergency rate while the social mode is off', async () => {
+        database.exec("UPDATE feature_state SET enabled = 0 WHERE name = 'social-mode'")
+        // No stated price, so the mode prices it: 2x while the mode is off.
+        const reply = await call(
+            router.unlockSet,
+            { until: Date.now() + 60_000 },
+            { context: context({}, true) },
+        )
+        expect(reply.locked).toBe(false)
+        const booked = database
+            .prepare('SELECT rate_num, rate_den FROM sessions WHERE closed_at IS NULL')
+            .get() as any
+        expect([booked.rate_num, booked.rate_den]).toEqual([2, 1])
+    })
+
+    it('refuses a stated ordinary price while the social mode is off', async () => {
         database.exec("UPDATE feature_state SET enabled = 0 WHERE name = 'social-mode'")
         await expect(
             call(
                 router.unlockSet,
-                { until: Date.now() + 60_000 },
+                { until: Date.now() + 60_000, rate: { num: 1, den: 1 } },
                 { context: context({}, true) },
             ),
         ).rejects.toThrow()
