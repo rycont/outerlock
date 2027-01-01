@@ -68,8 +68,16 @@ holds the one live session, `ledger` has the same balance as before, and
 
 ## 4. Deploy
 
-`npm run deploy` (from `server/`) is the whole deploy, run by Workers Builds
-from now on:
+**A build does not deploy.** Workers Builds is configured with `npm run deploy`
+as its deploy command, so it runs this script for every push to `main`. The
+script refuses inside a build and exits without changing anything: on 2027-01-01
+two pushes migrated the production database by themselves (0008 at 17:09:50,
+0009 at 17:31:01) while the worker stayed on its old version, which left the
+database ahead of the code. `OUTERLOCK_DEPLOY_FROM_BUILD=1` overrides the
+refusal for the rare build that really is the place to deploy.
+
+`npm run deploy` (from `server/`) is the whole deploy, run on purpose from a
+shell that holds `CLOUDFLARE_API_TOKEN` and `OUTERLOCK_D1_ID`:
 
 1. Writes `cloudflare.config.ts` from the environment with
    `tooling/worker-production-config.py`, so the D1 id the migrations run against is

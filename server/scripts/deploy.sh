@@ -9,6 +9,25 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# A push must not change production. Workers Builds runs `npm run deploy` for
+# every push to main, and this script applies the pending migrations before it
+# deploys, so the build migrated the database by itself twice while the worker
+# stayed where it was: 0008 at 17:09:50 and 0009 at 17:31:01, each about
+# forty-five seconds after a push nobody had asked to deploy. Nothing runs here
+# inside a build. A deploy is run on purpose, from a shell, with the token.
+if [ -n "${WORKERS_CI:-}${CI:-}${GITHUB_ACTIONS:-}" ] &&
+    [ "${OUTERLOCK_DEPLOY_FROM_BUILD:-}" != 1 ]; then
+    cat >&2 <<'MESSAGE'
+deploy: refusing to deploy from a build.
+  Workers Builds runs this script on every push to main. Deploying there would
+  replace the worker and apply migrations without anyone asking, so this run
+  changes nothing. Deploy on purpose with `npm run deploy` from a shell that
+  holds CLOUDFLARE_API_TOKEN and OUTERLOCK_D1_ID, or set
+  OUTERLOCK_DEPLOY_FROM_BUILD=1 when a build really is the right place.
+MESSAGE
+    exit 0
+fi
+
 : "${OUTERLOCK_D1_ID:?OUTERLOCK_D1_ID is required}"
 
 # cf deploy only picks up the worker's configuration from a file it finds here, so
