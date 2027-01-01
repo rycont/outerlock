@@ -3,8 +3,8 @@ import { runInNewContext } from 'node:vm'
 import { appPage } from '../src/passkeys.ts'
 
 /** The module script the desktop page ships, without its <script> wrapper. */
-const script = () => {
-    const match = appPage().match(/<script type="module">([\s\S]*?)<\/script>/)
+const script = (page = appPage()) => {
+    const match = page.match(/<script type="module">([\s\S]*?)<\/script>/)
     if (!match) throw new Error('the page carries a module script')
     return match[1]
 }
@@ -13,7 +13,7 @@ const base64url = (value: string) => Buffer.from(value).toString('base64url')
 
 type Seen = { publicKey?: any; native?: boolean }
 
-const run = async (hash: string, credential: unknown, seen: Seen = {}) => {
+const run = async (hash: string, credential: unknown, seen: Seen = {}, page = appPage()) => {
     const status = { textContent: '' }
     const button: { disabled?: boolean; onclick?: () => Promise<void> } = {}
     const redirects: string[] = []
@@ -40,7 +40,7 @@ const run = async (hash: string, credential: unknown, seen: Seen = {}) => {
         btoa,
         console,
     }
-    await runInNewContext(`(async () => { ${script()} })()`, context)
+    await runInNewContext(`(async () => { ${script(page)} })()`, context)
     return { status, button, redirects, seen, click: async () => button.onclick?.() }
 }
 
@@ -130,6 +130,19 @@ describe('the desktop login page', () => {
         await page.click()
         expect(page.redirects).toHaveLength(0)
         expect(page.status.textContent).toContain('흐름 번호')
+    })
+
+    it('hands the answer to the extension page instead of the app scheme', async () => {
+        const callback = '/auth/passkeys/extension#response='
+        const page = await run(request('F'.repeat(24), options()), assertionCredential(), {}, appPage(callback))
+        await page.click()
+        expect(page.redirects).toHaveLength(1)
+        expect(page.redirects[0].startsWith(callback)).toBe(true)
+        const answer = JSON.parse(
+            Buffer.from(page.redirects[0].slice(callback.length), 'base64url').toString('utf8'),
+        )
+        expect(answer.flow_id).toBe('F'.repeat(24))
+        expect(answer.assertion.id).toBe('cred-1')
     })
 
     it('reports a cancelled passkey instead of redirecting', async () => {

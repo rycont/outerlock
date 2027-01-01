@@ -241,7 +241,10 @@ export async function authenticationVerify(request: Request, env: Env) {
     await db(env)
         .insert(passkeySessions)
         .values({ token, expiresAt: Date.now() + SESSION_TTL })
-    return json({ verified: true }, 200, {
+    // The caller proved it holds the passkey, so the session it just minted is
+    // its own: the cookie serves a browser, and the body lets a client that has
+    // no cookie jar (the browser extension) keep the session itself.
+    return json({ verified: true, session: token }, 200, {
         'set-cookie': `__Host-outerlock-session=${token}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL / 1000)}`,
     })
 }
@@ -282,11 +285,15 @@ const transportsOf = (value: unknown): string[] | null => {
 }
 
 /** The page the desktop opens: it asks this browser for the passkey and hands the
- * answer back to the app through its own URL scheme. The request rides in the
- * fragment, so it never reaches this server. The button is not decoration: the
- * passkey provider (a password manager's extension) injects its page script into
- * this document, and a request sent before that script loads finds no provider. */
-export const appPage = () => `<!doctype html>
+ * answer back to whoever asked, either the app's own URL scheme or, for the
+ * browser extension, a page of this site that the extension reads. The request
+ * rides in the fragment, so it never reaches this server. The button is not
+ * decoration: the passkey provider (a password manager's extension) injects its
+ * page script into this document, and a request sent before that script loads
+ * finds no provider. */
+export const appPage = (
+    callback = 'outerlock://auth#response=',
+) => `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>outerlock</title>
@@ -343,7 +350,7 @@ const run = async () => {
   }
   const answer = toBase64url(new TextEncoder().encode(JSON.stringify({ flow_id: flow, assertion })))
   say('앱으로 돌아가는 중')
-  location.replace('outerlock://auth#response=' + answer)
+  location.replace(${JSON.stringify(callback)} + answer)
   return '앱으로 돌아갔습니다. 창이 열리지 않으면 Outerlock 이 설치되어 있는지 확인해 주세요.'
 }
 say('아래 버튼을 누르면 이 브라우저의 패스키로 로그인합니다. / ' + describeProvider())

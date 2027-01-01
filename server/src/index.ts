@@ -80,11 +80,16 @@ export default {
         if (url.pathname.startsWith('/auth/passkeys')) {
             if (
                 (url.pathname === '/auth/passkeys/app' ||
+                    url.pathname === '/auth/passkeys/extension' ||
                     url.pathname === '/auth/passkeys') &&
                 request.method === 'GET'
             )
                 return new Response(
-                    url.pathname === '/auth/passkeys/app' ? appPage() : page(),
+                    url.pathname === '/auth/passkeys'
+                        ? page()
+                        : url.pathname === '/auth/passkeys/extension'
+                          ? appPage('/auth/passkeys/extension#response=')
+                          : appPage(),
                     {
                         headers: {
                             'content-type': 'text/html; charset=utf-8',
