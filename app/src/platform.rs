@@ -21,9 +21,19 @@ pub trait Platform: Send + Sync + 'static {
             .filter(|value| !value.is_empty() && value.chars().all(|c| c.is_ascii_digit()))
             .map(|value| format!("런타임 {value}"))
     }
-    /// Opens an address in whatever this desktop uses for links.
+    /// Opens an address in whatever this platform uses for links.
     fn open_uri(&self, url: &str) -> Result<(), Error> {
-        open_in_browser(url).map(|_| ()).map_err(|_| Error::Network)
+        // The phone opens links through its own intent bridge; until that is
+        // wired, a platform that cannot open one says so instead of pretending.
+        #[cfg(not(target_os = "android"))]
+        {
+            return open_in_browser(url).map(|_| ()).map_err(|_| Error::Network);
+        }
+        #[cfg(target_os = "android")]
+        {
+            let _ = url;
+            Err(Error::Network)
+        }
     }
     fn signal_runtime_ready(&self) {}
     fn ui_is_active(&self) -> bool {
@@ -328,6 +338,7 @@ pub mod desktop {
 }
 
 /// The desktop's own way of opening a link, without waiting for it to close.
+#[cfg(not(target_os = "android"))]
 fn open_in_browser(url: &str) -> std::io::Result<std::process::Child> {
     use std::process::Stdio;
     if let Some(opener) = desktop::tool("xdg-open") {
