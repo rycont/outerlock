@@ -19,6 +19,9 @@ modules:
       # The launcher fetches the signed Slint runtime from the release slots.
       - install -d /app/lib/outerlock
       - install -Dm755 outerlock /app/lib/outerlock/outerlock
+      # The browser starts this one outside the sandbox to read the snapshot.
+      - install -Dm755 outerlock-zen-host /app/lib/outerlock/outerlock-zen-host
+      - install -Dm644 dev.rycont.outerlock.json /app/share/outerlock/zen-host/dev.rycont.outerlock.json
       - install -Dm644 outerlockexec.so /app/share/outerlock/host-hook/outerlockexec.so
       - install -Dm644 host-hook.json /app/share/outerlock/host-hook/host-hook.json
       - install -Dm755 wrapper /app/bin/outerlock
@@ -34,6 +37,10 @@ modules:
         path: ../../out/host-hook/outerlockexec.so
       - type: file
         path: ../../out/host-hook/host-hook.json
+      - type: file
+        path: ../../out/zen-host/outerlock-zen-host
+      - type: file
+        path: ../zen-host/dev.rycont.outerlock.json
       - type: file
         path: outerlock
         dest-filename: wrapper

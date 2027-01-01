@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - linux/host-hook/**
+      - linux/zen-host/**
       - app/**
       # Release tooling under ci/ never reaches the Flatpak; a commit that only
       # touches it must not spend a Flatpak run.
@@ -54,6 +55,7 @@ jobs:
         run: |
           set -euo pipefail
           bash linux/flatpak/build-host-hook.sh "$PWD/out/host-hook" "$GITHUB_SHA"
+          bash linux/flatpak/build-zen-host.sh "$PWD/out/zen-host" "$GITHUB_SHA"
           cc -O2 -Wall -Wextra -Werror -o /tmp/outerlock-privilege-fixture linux/host-hook/test/flatpak-privilege-fixture.c
           /tmp/outerlock-privilege-fixture
           python3 linux/host-hook/test/flatpak-network-policy.py out/host-hook/outerlockexec.so
@@ -112,6 +114,13 @@ jobs:
           test -x out/flatpak-checked/files/lib/outerlock/outerlock
           cmp out/flatpak-image/outerlock out/flatpak-checked/files/lib/outerlock/outerlock
           grep -F 'exec /app/lib/outerlock/outerlock "$@"' out/flatpak-checked/files/bin/outerlock
+          zen=out/flatpak-checked/files/lib/outerlock/outerlock-zen-host
+          test -x "$zen" && test ! -L "$zen"
+          test "$(stat -c %a "$zen")" = 755
+          cmp out/zen-host/outerlock-zen-host "$zen"
+          zen_manifest=out/flatpak-checked/files/share/outerlock/zen-host/dev.rycont.outerlock.json
+          test "$(stat -c %a "$zen_manifest")" = 644
+          python3 -c "import json,sys; m=json.load(open(sys.argv[1])); assert m['name']=='dev.rycont.outerlock' and m['type']=='stdio' and m['allowed_extensions']==['outerlock@rycont.dev'] and m['path'].endswith('/lib/outerlock/outerlock-zen-host'), m" "$zen_manifest"
           hook=out/flatpak-checked/files/share/outerlock/host-hook
           for name in outerlockexec.so host-hook.json; do
             test -f "$hook/$name" && test ! -L "$hook/$name"
