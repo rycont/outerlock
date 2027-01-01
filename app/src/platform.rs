@@ -13,7 +13,13 @@ pub trait Platform: Send + Sync + 'static {
     }
     /// What this install is actually running, when the platform can say.
     fn runtime_label(&self) -> Option<String> {
-        None
+        // The launcher started this runtime and says which one in the
+        // environment, so a desktop build reads one place instead of each
+        // platform growing its own answer.
+        std::env::var("OUTERLOCK_RUNTIME_SEQUENCE")
+            .ok()
+            .filter(|value| !value.is_empty() && value.chars().all(|c| c.is_ascii_digit()))
+            .map(|value| format!("런타임 {value}"))
     }
     fn signal_runtime_ready(&self) {}
     fn ui_is_active(&self) -> bool {

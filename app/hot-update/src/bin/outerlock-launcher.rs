@@ -62,6 +62,9 @@ fn command(artifact: &VerifiedArtifact) -> Command {
     let mut command = Command::new(path);
     command.arg0("outerlock");
     command.env_remove("OUTERLOCK_BOOTSTRAP_READY_FD");
+    // The app says what it is running from this, and it is the only process
+    // that knows which release it started.
+    command.env("OUTERLOCK_RUNTIME_SEQUENCE", artifact.sequence().to_string());
     command
 }
 
