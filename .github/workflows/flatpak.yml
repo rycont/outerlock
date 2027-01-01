@@ -21,11 +21,6 @@ on:
         required: false
         type: boolean
         default: false
-      publish:
-        description: Sign and publish the audited bundle to the signed R2 remote
-        required: false
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
@@ -33,8 +28,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   flatpak:
-    # A dispatch may audit any branch; a push to main builds the artifact and
-    # leaves publishing to a dispatch that asks for it.
+    # A dispatch may audit any branch; only main pushes reach the publish job below.
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     name: Build and audit x86_64 Flatpak
     outputs:
@@ -162,9 +156,7 @@ jobs:
           retention-days: 7
           compression-level: 0
   publish:
-    # A push to main builds and audits the bundle and stops there: moving the
-    # signed remote takes a dispatch with publish=true.
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish && !inputs.verify_only
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || !inputs.verify_only)
     needs: flatpak
     name: Publish signed R2 remote
     environment: outerlock-flatpak-release
