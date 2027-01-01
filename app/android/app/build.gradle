@@ -25,6 +25,9 @@ android {
     buildFeatures { buildConfig true; aidl true }
     buildTypes {
         debug { applicationIdSuffix '.slint' }
+        // The shell stays debuggable so adb can read the runtime store and see
+        // which release slot is stuck. A manifest attribute is refused here.
+        release { debuggable true }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
