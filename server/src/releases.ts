@@ -2,8 +2,6 @@
 // to the artifacts, and this server reads it from there.
 import type { Env } from './db.ts'
 
-const PLATFORMS = ['android', 'desktop', 'zen'] as const
-
 // Channels an artifact may really live in. A slot names what it is; the address
 // names where the bytes are, and those are not the same word: a runtime slot
 // points at android-runtime/ or linux-runtime/, the install APK at android-shell/.
@@ -58,10 +56,16 @@ export async function releases(request: Request, env: Env, url: URL) {
         } catch {
             return Response.json({ error: 'invalid manifest' }, { status: 503 })
         }
+        // Every slot the catalog names is served: the catalog is written from the
+        // signed document, so its slots are the release's own names and a fixed
+        // list here would silently drop the ones it does not know.
         const safe: Record<string, unknown> = {}
-        for (const platform of PLATFORMS) {
+        for (const platform of Object.keys(raw ?? {})) {
             const item = raw?.[platform]
-            if (item == null) continue
+            // Anything that is not a slot (a timestamp, a stray note) is not
+            // served and not a reason to refuse the catalog; a slot-shaped entry
+            // that does not hold up still stops the answer.
+            if (item == null || typeof item !== 'object') continue
             if (!valid(item, platform))
                 return Response.json(
                     { error: 'invalid manifest' },

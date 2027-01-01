@@ -74,6 +74,20 @@ describe('releases', () => {
         expect(response!.status).toBe(200)
     })
 
+    it('serves the slots the catalog names, not a fixed list', async () => {
+        const signed = {
+            'android-arm64': { ...manifest.android, url: '/releases/android-runtime/outerlock-147-a.so' },
+            'android-shell-apk': { ...manifest.android, url: '/releases/android-shell/outerlock-146-b.apk' },
+            'linux-x86_64': { ...manifest.android, url: '/releases/linux-runtime/outerlock-147-c.elf' },
+            zen: manifest.zen,
+        }
+        const response = await call('/releases/manifest', env(signed))
+        const body = (await response!.json()) as any
+        expect(response!.status).toBe(200)
+        expect(Object.keys(body).sort()).toEqual(
+            ['android-arm64', 'android-shell-apk', 'linux-x86_64', 'zen'])
+    })
+
     it('answers 404 before anything is published', async () => {
         expect((await call('/releases/manifest', env(null)))!.status).toBe(404)
     })
