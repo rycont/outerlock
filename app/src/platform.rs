@@ -26,14 +26,13 @@ pub trait Platform: Send + Sync + 'static {
         // The phone opens links through its own intent bridge; until that is
         // wired, a platform that cannot open one says so instead of pretending.
         #[cfg(not(target_os = "android"))]
-        {
-            return open_in_browser(url).map(|_| ()).map_err(|_| Error::Network);
-        }
+        let opened = open_in_browser(url).map(|_| ()).map_err(|_| Error::Network);
         #[cfg(target_os = "android")]
-        {
+        let opened = {
             let _ = url;
             Err(Error::Network)
-        }
+        };
+        opened
     }
     fn signal_runtime_ready(&self) {}
     fn ui_is_active(&self) -> bool {
