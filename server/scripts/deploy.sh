@@ -11,6 +11,12 @@ cd "$(dirname "$0")/.."
 
 : "${OUTERLOCK_D1_ID:?OUTERLOCK_D1_ID is required}"
 
+# cf deploy only picks up the worker's configuration from a file it finds here, so
+# the production values are written for this run and removed on exit.
+test ! -e cloudflare.config.ts
+trap 'rm -f cloudflare.config.ts' EXIT
+(cd .. && python3 tooling/worker-production-config.py > server/cloudflare.config.ts)
+
 # `cf d1 migrations apply` has resent a statement whose first attempt had already
 # committed: D1 answers "duplicate column name", the CLI stops, and the deploy
 # ends half done even though the migration is applied and recorded. A retry is
