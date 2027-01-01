@@ -63,6 +63,7 @@ public final class PhoneServices {
     public boolean uiIsActive(){return activity!=null&&activity.uiIsActive();}
 
     public boolean runtimeReady() { return RuntimeBootstrap.ready(); }
+    public String runtimeVersion() { return RuntimeBootstrap.versionLabel(); }
     public boolean requestPasskey(String flowId, String options) { return activity != null && activity.requestPasskey(flowId, options); }
     public void requestNotifications() { if (activity != null) activity.notificationPermission(); }
 

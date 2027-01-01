@@ -18,6 +18,7 @@ use std::{
         fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
         io::AsRawFd,
     },
+    time::{SystemTime, UNIX_EPOCH},
     path::{Path, PathBuf},
 };
 
@@ -36,6 +37,19 @@ const MAX_FEED_TTL: u64 = 31 * 24 * 3600;
 const ACTIVE: &str = "active-v1.json";
 const PENDING: &str = "pending-v1.json";
 const TRIAL: &str = "trial-v1.json";
+const PREVIOUS: &str = "previous-v1.json";
+const STATE: &str = "state-v1.json";
+
+/// Local bookkeeping. Not signed: it only records what this device observed.
+#[derive(Serialize, Deserialize)]
+struct SlotState {
+    /// When the active release was promoted, in milliseconds. A crash older than
+    /// this belongs to the release that ran before it.
+    promoted_at_ms: u64,
+    /// The release number that crashed and must not be staged again.
+    #[serde(default)]
+    bad_sequence: Option<u64>,
+}
 
 #[derive(Debug)]
 pub enum Error {
@@ -374,6 +388,7 @@ impl VerifiedArtifact {
 /// Writers are serialized; every process verifies again before loading.
 /// The private app directory is created with mode 0700. A valid active marker is never
 /// replaced until the new artifact and its signature are both complete and synced.
+#[derive(Clone)]
 pub struct Store {
     root: PathBuf,
 }
@@ -391,9 +406,11 @@ impl Store {
         if !metadata.is_dir() || metadata.permissions().mode() & 0o077 != 0 {
             return Err(Error::BadArtifact);
         }
-        Ok(Self {
+        let store = Self {
             root: root.to_owned(),
-        })
+        };
+        store.forget_trial();
+        Ok(store)
     }
     fn read_manifest(&self, trust: &Trust, slot: &str) -> Result<Option<VerifiedManifest>, Error> {
         let path = self.root.join(slot);
@@ -417,42 +434,118 @@ impl Store {
         File::open(&self.root)?.sync_all()?;
         Ok(())
     }
-    /// Queue a staged release for one trial on the next startup. An interrupted or
-    /// failed trial is not retried automatically under the same release number.
-    pub fn queue_trial(&self, trust: &Trust, signed: &VerifiedManifest) -> Result<bool, Error> {
-        let _lock = self.lock()?;
-        let incoming = trust.verified(&signed.envelope)?;
-        for slot in [ACTIVE, TRIAL, PENDING] {
-            if let Some(current) = self.read_manifest(trust, slot)?
-                && current.sequence() >= incoming.sequence()
-            {
-                return Ok(false);
-            }
-        }
-        self.open(&incoming)?;
-        self.write_manifest(PENDING, &incoming)?;
-        Ok(true)
+    /// The trial slot is gone: a release that was taken but never confirmed used to
+    /// sit there forever and block its own release number. Nothing reads it now.
+    fn forget_trial(&self) {
+        let _ = fs::remove_file(self.root.join(TRIAL));
     }
-    /// Atomically spend the pending trial before handing out a loadable descriptor.
-    pub fn take_trial(
-        &self,
-        trust: &Trust,
-    ) -> Result<Option<(VerifiedManifest, VerifiedArtifact)>, Error> {
+    /// The release number that must not be staged again, because it crashed.
+    pub fn bad_sequence(&self) -> Option<u64> {
+        self.state().ok().and_then(|state| state.bad_sequence)
+    }
+    fn state(&self) -> Result<SlotState, Error> {
+        let bytes = fs::read(self.root.join(STATE))?;
+        serde_json::from_slice(&bytes).map_err(|_| Error::BadManifest)
+    }
+    fn write_state(&self, state: &SlotState) -> Result<(), Error> {
+        let bytes = serde_json::to_vec(state).map_err(|_| Error::BadManifest)?;
+        let (temp, mut file) = self.create_temp(0o600)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp.0, self.root.join(STATE))?;
+        File::open(&self.root)?.sync_all()?;
+        Ok(())
+    }
+    /// When the active release was promoted. Recorded, not inferred from a file
+    /// time: the manifest is a rename of a temporary written earlier, and a crash
+    /// between staging and promotion belongs to the release that ran before it.
+    pub fn promoted_at_millis(&self) -> u64 {
+        match self.state() {
+            Ok(state) => state.promoted_at_ms,
+            // No record yet, which is what the first start after an update sees.
+            // The active manifest was written when it was committed back then.
+            Err(_) => fs::metadata(self.root.join(ACTIVE))
+                .and_then(|metadata| metadata.modified())
+                .ok()
+                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                .map(|since| since.as_millis() as u64)
+                .unwrap_or(0),
+        }
+    }
+    fn now_millis() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|since| since.as_millis() as u64)
+            .unwrap_or(0)
+    }
+    /// A verified release waiting for the next start to adopt it.
+    pub fn staged(&self, trust: &Trust) -> Result<Option<VerifiedManifest>, Error> {
         let _lock = self.lock()?;
         let Some(pending) = self.read_manifest(trust, PENDING)? else {
             return Ok(None);
         };
-        for slot in [ACTIVE, TRIAL] {
-            if let Some(current) = self.read_manifest(trust, slot)?
-                && current.sequence() >= pending.sequence()
-            {
-                return Ok(None);
-            }
+        if let Some(active) = self.active_manifest(trust)?
+            && active.sequence() >= pending.sequence()
+        {
+            // Older than what already runs: it can never be adopted.
+            let _ = fs::remove_file(self.root.join(PENDING));
+            return Ok(None);
         }
-        fs::rename(self.root.join(PENDING), self.root.join(TRIAL))?;
-        File::open(&self.root)?.sync_all()?;
-        let artifact = self.open(&pending)?;
-        Ok(Some((pending, artifact)))
+        if self.bad_sequence() == Some(pending.sequence()) {
+            let _ = fs::remove_file(self.root.join(PENDING));
+            return Ok(None);
+        }
+        Ok(Some(pending))
+    }
+    /// Mark a verified release as the one to run, keeping the previous one for a
+    /// rollback. Refuses a release that already proved it crashes.
+    pub fn promote(&self, trust: &Trust, signed: &VerifiedManifest) -> Result<(), Error> {
+        let _lock = self.lock()?;
+        let incoming = trust.verified(&signed.envelope)?;
+        if self.bad_sequence() == Some(incoming.sequence()) {
+            return Err(Error::Stale);
+        }
+        if let Some(current) = self.active_manifest(trust)?
+            && (current.sequence() > incoming.sequence()
+                || (current.sequence() == incoming.sequence()
+                    && current.manifest.sha256 != incoming.manifest.sha256))
+        {
+            return Err(Error::Stale);
+        }
+        self.open(&incoming)?;
+        if let Some(current) = self.active_manifest(trust)?
+            && current.sequence() != incoming.sequence()
+        {
+            self.write_manifest(PREVIOUS, &current)?;
+        }
+        self.write_manifest(ACTIVE, &incoming)?;
+        self.write_state(&SlotState {
+            promoted_at_ms: Self::now_millis(),
+            bad_sequence: self.bad_sequence(),
+        })?;
+        let _ = fs::remove_file(self.root.join(PENDING));
+        Ok(())
+    }
+    /// The active release crashed before it ever showed a window: mark it bad and
+    /// run the previous one instead. Returns false when there is nothing to fall
+    /// back to, in which case the active release stays.
+    pub fn demote(&self, trust: &Trust) -> Result<bool, Error> {
+        let _lock = self.lock()?;
+        let Some(active) = self.active_manifest(trust)? else {
+            return Ok(false);
+        };
+        let Some(previous) = self.read_manifest(trust, PREVIOUS)? else {
+            return Ok(false);
+        };
+        self.open(&previous)?;
+        self.write_manifest(ACTIVE, &previous)?;
+        self.write_state(&SlotState {
+            promoted_at_ms: Self::now_millis(),
+            bad_sequence: Some(active.sequence()),
+        })?;
+        let _ = fs::remove_file(self.root.join(PREVIOUS));
+        Ok(true)
     }
     pub fn open_active(&self, trust: &Trust) -> Result<Option<VerifiedArtifact>, Error> {
         self.active_manifest(trust)?
@@ -467,6 +560,9 @@ impl Store {
     ) -> Result<VerifiedArtifact, Error> {
         let _lock = self.lock()?;
         let incoming = trust.verified(&incoming.envelope)?;
+        if self.bad_sequence() == Some(incoming.sequence()) {
+            return Err(Error::Stale);
+        }
         if let Some(current) = self.active_manifest(trust)? {
             if incoming.sequence() < current.sequence()
                 || (incoming.sequence() == current.sequence()
@@ -474,10 +570,10 @@ impl Store {
             {
                 return Err(Error::Stale);
             }
-            if incoming.sequence() == current.sequence() {
-                if let Ok(artifact) = self.open(&current) {
-                    return Ok(artifact);
-                }
+            if incoming.sequence() == current.sequence()
+                && let Ok(artifact) = self.open(&current)
+            {
+                return Ok(artifact);
             }
         }
         let target = self.root.join(incoming.artifact_name());
@@ -488,27 +584,10 @@ impl Store {
             drop(file);
             fs::rename(&temp.0, &target)?;
             File::open(&self.root)?.sync_all()?;
+            self.write_manifest(PENDING, &incoming)?;
         }
         self.open(&incoming)
     }
-    /// Commit only after the compatible runtime reports ready. Rejection or a crash before
-    /// this step preserves the previous active artifact. Rollback after commit needs a new
-    /// higher-sequence signed release; no unsigned flag can lower the floor.
-    pub fn commit(&self, trust: &Trust, manifest: &VerifiedManifest) -> Result<(), Error> {
-        let _lock = self.lock()?;
-        let manifest = trust.verified(&manifest.envelope)?;
-        if let Some(current) = self.active_manifest(trust)? {
-            if current.sequence() > manifest.sequence()
-                || (current.sequence() == manifest.sequence()
-                    && current.manifest.sha256 != manifest.manifest.sha256)
-            {
-                return Err(Error::Stale);
-            }
-        }
-        self.open(&manifest)?;
-        self.write_manifest(ACTIVE, &manifest)
-    }
-
     fn lock(&self) -> Result<File, Error> {
         let file = OpenOptions::new()
             .read(true)
@@ -797,8 +876,9 @@ mod tests {
             trust.incoming(&sign(wrong_target, fixture_key()), NOW),
             Err(Error::WrongTarget)
         ));
+        // A manifest that has expired is refused; there is no compiled floor any more.
         let old = sign(payload(2, &bytes), fixture_key());
-        assert!(matches!(trust.incoming(&old, NOW), Err(Error::Stale)));
+        assert!(matches!(trust.incoming(&old, NOW + 11), Err(Error::Stale)));
     }
 
     #[test]
@@ -838,7 +918,7 @@ mod tests {
         let candidate = store.stage(&trust, &manifest, first.as_slice()).unwrap();
         assert_eq!(candidate.sequence(), 4);
         assert!(store.open_active(&trust).unwrap().is_none());
-        store.commit(&trust, &manifest).unwrap();
+        store.promote(&trust, &manifest).unwrap();
         assert_eq!(store.open_active(&trust).unwrap().unwrap().sequence(), 4);
         let next = fake_elf(trust.target, 9);
         let newer = trust
@@ -846,9 +926,9 @@ mod tests {
             .unwrap();
         store.stage(&trust, &newer, next.as_slice()).unwrap();
         assert_eq!(store.open_active(&trust).unwrap().unwrap().sequence(), 4);
-        store.commit(&trust, &newer).unwrap();
+        store.promote(&trust, &newer).unwrap();
         assert_eq!(store.open_active(&trust).unwrap().unwrap().sequence(), 5);
-        assert!(matches!(store.commit(&trust, &manifest), Err(Error::Stale)));
+        assert!(matches!(store.promote(&trust, &manifest), Err(Error::Stale)));
         let file = fixture.0.join(newer.artifact_name());
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
         assert!(matches!(store.open_active(&trust), Err(Error::BadArtifact)));
@@ -857,7 +937,7 @@ mod tests {
         assert!(matches!(store.open_active(&trust), Err(Error::BadArtifact)));
     }
     #[test]
-    fn interrupted_trials_do_not_activate_or_loop() {
+    fn a_crashed_release_is_marked_bad_and_the_previous_one_runs() {
         let fixture = Fixture::new();
         let store = Store::new(&fixture.0).unwrap();
         let trust = trust();
@@ -866,16 +946,78 @@ mod tests {
             .incoming(&sign(payload(4, &base), fixture_key()), NOW)
             .unwrap();
         store.stage(&trust, &stable, base.as_slice()).unwrap();
-        store.commit(&trust, &stable).unwrap();
+        store.promote(&trust, &stable).unwrap();
         let next = fake_elf(trust.target, 2);
-        let unproven = trust
+        let newer = trust
             .incoming(&sign(payload(5, &next), fixture_key()), NOW)
             .unwrap();
-        store.stage(&trust, &unproven, next.as_slice()).unwrap();
-        assert!(store.queue_trial(&trust, &unproven).unwrap());
-        assert_eq!(store.take_trial(&trust).unwrap().unwrap().1.sequence(), 5);
+        store.stage(&trust, &newer, next.as_slice()).unwrap();
+        store.promote(&trust, &newer).unwrap();
+        assert_eq!(store.open_active(&trust).unwrap().unwrap().sequence(), 5);
+        assert!(store.demote(&trust).unwrap());
         assert_eq!(store.open_active(&trust).unwrap().unwrap().sequence(), 4);
-        assert!(store.take_trial(&trust).unwrap().is_none());
-        assert!(!store.queue_trial(&trust, &unproven).unwrap());
+        assert_eq!(store.bad_sequence(), Some(5));
+        // The same release number is never staged or promoted again.
+        assert!(matches!(
+            store.stage(&trust, &newer, next.as_slice()),
+            Err(Error::Stale)
+        ));
+        assert!(matches!(store.promote(&trust, &newer), Err(Error::Stale)));
+        // A release with nothing to fall back to stays put.
+        assert!(!store.demote(&trust).unwrap());
+        assert_eq!(store.open_active(&trust).unwrap().unwrap().sequence(), 4);
+    }
+    #[test]
+    fn the_promotion_time_is_the_moment_it_was_promoted_not_when_it_was_staged() {
+        let fixture = Fixture::new();
+        let store = Store::new(&fixture.0).unwrap();
+        let trust = trust();
+        let base = fake_elf(trust.target, 1);
+        let stable = trust
+            .incoming(&sign(payload(4, &base), fixture_key()), NOW)
+            .unwrap();
+        store.stage(&trust, &stable, base.as_slice()).unwrap();
+        store.promote(&trust, &stable).unwrap();
+        // Staging the next release must not move the recorded time: a crash of the
+        // release that runs now still belongs to it, not to the staged one.
+        let before = store.promoted_at_millis();
+        assert!(before > 0);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let next = fake_elf(trust.target, 2);
+        let newer = trust
+            .incoming(&sign(payload(5, &next), fixture_key()), NOW)
+            .unwrap();
+        store.stage(&trust, &newer, next.as_slice()).unwrap();
+        assert_eq!(store.promoted_at_millis(), before);
+        store.promote(&trust, &newer).unwrap();
+        assert!(store.promoted_at_millis() > before);
+    }
+
+    #[test]
+    fn a_staged_release_is_adopted_once_and_a_leftover_trial_blocks_nothing() {
+        let fixture = Fixture::new();
+        let store = Store::new(&fixture.0).unwrap();
+        let trust = trust();
+        let base = fake_elf(trust.target, 1);
+        let stable = trust
+            .incoming(&sign(payload(4, &base), fixture_key()), NOW)
+            .unwrap();
+        store.stage(&trust, &stable, base.as_slice()).unwrap();
+        store.promote(&trust, &stable).unwrap();
+        // A trial file from the retired design is ignored and removed.
+        fs::write(fixture.0.join(TRIAL), b"not a manifest").unwrap();
+        let reopened = Store::new(&fixture.0).unwrap();
+        assert!(!fixture.0.join(TRIAL).exists());
+        assert!(reopened.staged(&trust).unwrap().is_none());
+        let next = fake_elf(trust.target, 2);
+        let newer = trust
+            .incoming(&sign(payload(5, &next), fixture_key()), NOW)
+            .unwrap();
+        store.stage(&trust, &newer, next.as_slice()).unwrap();
+        assert_eq!(store.staged(&trust).unwrap().unwrap().sequence(), 5);
+        store.promote(&trust, &newer).unwrap();
+        assert!(store.staged(&trust).unwrap().is_none());
+        assert_eq!(store.open_active(&trust).unwrap().unwrap().sequence(), 5);
+        assert!(store.promoted_at_millis() > 0);
     }
 }

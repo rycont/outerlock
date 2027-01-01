@@ -120,6 +120,9 @@ impl Platform for Phone {
         .ok()
         .flatten()
     }
+    fn runtime_label(&self) -> Option<String> {
+        self.text("runtimeVersion").ok().filter(|text| !text.is_empty())
+    }
     fn signal_runtime_ready(&self) {
         let _ = self.bool("runtimeReady");
     }

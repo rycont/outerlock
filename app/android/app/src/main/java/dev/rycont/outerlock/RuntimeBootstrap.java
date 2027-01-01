@@ -1,5 +1,7 @@
 package dev.rycont.outerlock;
 
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
@@ -13,6 +15,7 @@ import java.security.cert.CertificateFactory;
 /** Native ABI shim. Only an app-private, signed runtime can be loaded in shell builds. */
 final class RuntimeBootstrap {
     private static final String TAG = "OuterlockBootstrap";
+    private static Context appContext;
     static { System.loadLibrary(BuildConfig.RUNTIME_HOT_SWAP ? "outerlock_bootstrap" : "outerlock"); }
     private RuntimeBootstrap() {}
     static void loadLibrary() {}
@@ -23,6 +26,34 @@ final class RuntimeBootstrap {
     static native int activeRuntimeFd();
     /** The digest of the runtime this process verified, for the shell service to check. */
     static native String activeRuntimeSha256();
+    static native int activeRuntimeSequence();
+
+    /**
+     * Whether the release that was running when this process last died crashed
+     * before it ever showed a window. Below API 30 the system keeps no such
+     * record, so nothing is marked bad there.
+     */
+    static boolean lastExitWasCrash(long sinceMillis) {
+        Context context = appContext;
+        if (context == null || sinceMillis <= 0 || Build.VERSION.SDK_INT < 30) return false;
+        ActivityManager manager = context.getSystemService(ActivityManager.class);
+        if (manager == null) return false;
+        for (ApplicationExitInfo info : manager.getHistoricalProcessExitReasons(null, 0, 8)) {
+            if (!context.getPackageName().equals(info.getProcessName())) continue;
+            if (info.getTimestamp() < sinceMillis) continue;
+            int reason = info.getReason();
+            return reason == ApplicationExitInfo.REASON_CRASH
+                || reason == ApplicationExitInfo.REASON_CRASH_NATIVE;
+        }
+        return false;
+    }
+
+    /** What is actually running, for the settings footer. */
+    static String versionLabel() {
+        int sequence = activeRuntimeSequence();
+        String code = String.valueOf(BuildConfig.VERSION_CODE);
+        return sequence > 0 ? "APK " + code + " · 런타임 " + sequence : "APK " + code;
+    }
     private static String directory(Context context) {
         return new File(context.getNoBackupFilesDir(), "outerlock-runtimes-v1").getAbsolutePath();
     }
@@ -42,6 +73,7 @@ final class RuntimeBootstrap {
         }
     }
     private static boolean prepare(Context context, int mode) {
+        appContext = context.getApplicationContext();
         byte[] signer = installedSigner(context);
         if (signer == null) {
             android.util.Log.e(TAG, "prepare mode=" + mode + ": the installed signing certificate could not be read");

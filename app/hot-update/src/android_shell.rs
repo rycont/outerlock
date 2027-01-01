@@ -1,11 +1,11 @@
 //! The only Android unsafe layer: map the checked inode and forward the stable shell ABI.
 use super::{
-    Error, Feed, Store, Target, Trust, VerifiedArtifact, VerifiedManifest,
+    Error, Feed, Store, Target, Trust, VerifiedArtifact,
     trust_from_spki,
 };
 use jni::{
     JNIEnv,
-    objects::{JByteArray, JClass, JString},
+    objects::{JByteArray, JClass, JString, JValue},
     sys::{
         JNI_FALSE, JNI_TRUE, JNIEnv as RawEnv, jboolean, jbyteArray, jclass, jint, jobject, jstring,
     },
@@ -81,7 +81,6 @@ struct Loaded {
     job: Job,
     arrival: Arrival,
     passkey: Passkey,
-    trial: Option<VerifiedManifest>,
     store: Store,
     trust: Trust,
 }
@@ -89,6 +88,8 @@ static LIBRARY: OnceLock<Loaded> = OnceLock::new();
 /// The digest of the artifact this process verified. The shell service gets it over
 /// the binder, so the bytes it maps can be checked against what the app trusted.
 static ACTIVE_SHA: Mutex<Option<String>> = Mutex::new(None);
+/// Release number of the runtime this process loaded, so the screen can show it.
+static ACTIVE_SEQUENCE: Mutex<Option<u64>> = Mutex::new(None);
 // A process maps one version. Don't try a different payload in a process where a
 // signed artifact has already been handed to the linker, even on loader failure.
 static LOADER: Mutex<bool> = Mutex::new(false);
@@ -104,7 +105,6 @@ unsafe fn symbol<T: Copy>(handle: *mut c_void, name: &CStr) -> Result<T, Error> 
 
 fn map(
     artifact: &VerifiedArtifact,
-    trial: Option<VerifiedManifest>,
     store: Store,
     trust: Trust,
 ) -> Result<Loaded, Error> {
@@ -146,7 +146,6 @@ fn map(
                 handle,
                 c"Java_dev_rycont_outerlock_OuterlockActivity_nativePasskeyResult",
             )?,
-            trial,
             store,
             trust,
         })
@@ -173,6 +172,7 @@ fn stage(store: &Store, trusted: &Trust) -> Result<bool, Error> {
     )?;
     if checked("store active runtime", store.open_active(trusted))?
         .is_some_and(|active| active.sequence() >= manifest.sequence())
+        || store.bad_sequence() == Some(manifest.sequence())
     {
         return Ok(false);
     }
@@ -180,10 +180,15 @@ fn stage(store: &Store, trusted: &Trust) -> Result<bool, Error> {
         "payload fetch / artifact verification",
         feed.stage(store, trusted, &manifest),
     )?;
-    checked("store queue trial", store.queue_trial(trusted, &manifest))?;
     Ok(true)
 }
-fn startup(root: &Path, trust: Trust, allow_trial: bool, allow_network: bool) -> Result<(), Error> {
+fn startup(
+    root: &Path,
+    trust: Trust,
+    allow_trial: bool,
+    allow_network: bool,
+    crashed_since: &mut dyn FnMut(u64) -> bool,
+) -> Result<(), Error> {
     if LIBRARY.get().is_some() {
         return Ok(());
     }
@@ -195,42 +200,76 @@ fn startup(root: &Path, trust: Trust, allow_trial: bool, allow_network: bool) ->
         return Err(Error::BadArtifact);
     }
     let store = checked("store initialization", Store::new(root))?;
-    let mut pending = if allow_trial {
-        checked("store pending trial", store.take_trial(&trust))?
-    } else {
-        None
-    };
-    let active = checked("store active runtime", store.open_active(&trust))?;
-    if allow_network && allow_trial && pending.is_none() && active.is_none() {
+    // A release whose process crashed before the window ever came up is marked bad
+    // here, and the release it replaced runs instead.
+    if crashed_since(store.promoted_at_millis()) {
+        checked("store rollback", store.demote(&trust))?;
+    }
+    if allow_trial
+        && let Some(pending) = checked("store staged runtime", store.staged(&trust))?
+    {
+        checked("store promote", store.promote(&trust, &pending))?;
+    }
+    if allow_network
+        && allow_trial
+        && checked("store active runtime", store.open_active(&trust))?
+            .is_none()
+    {
         stage(&store, &trust)?;
-        pending = checked("store pending trial after stage", store.take_trial(&trust))?;
+        if let Some(pending) = checked("store staged runtime", store.staged(&trust))? {
+            checked("store promote", store.promote(&trust, &pending))?;
+        }
     }
-    let (artifact, trial) = if let Some((manifest, candidate)) = pending {
-        crate::android_shell::diagnostic_note(format_args!(
-            "runtime: trial sequence {}",
-            manifest.sequence()
-        ));
-        (candidate, Some(manifest))
-    } else {
-        let active = active.ok_or(Error::BadArtifact)?;
-        crate::android_shell::diagnostic_note(format_args!(
-            "runtime: active sequence {}",
-            active.sequence()
-        ));
-        (active, None)
+    let mut artifact =
+        checked("store active runtime", store.open_active(&trust))?.ok_or(Error::BadArtifact)?;
+    note_running(&artifact);
+    let loaded = match checked("native load / ABI exports", map(&artifact, store.clone(), trust.clone())) {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            // The file cannot load here at all, which is the same proof a crash
+            // gives: mark this release bad and run the one it replaced.
+            if !checked("store rollback", store.demote(&trust))? {
+                return Err(error);
+            }
+            artifact = checked("store active runtime", store.open_active(&trust))?
+                .ok_or(Error::BadArtifact)?;
+            note_running(&artifact);
+            checked(
+                "native load / ABI exports",
+                map(&artifact, store.clone(), trust),
+            )?
+        }
     };
-    if let Ok(mut slot) = ACTIVE_SHA.lock() {
-        *slot = Some(artifact.sha256().to_owned());
-    }
     *mapped = true;
-    let loaded = checked(
-        "native load / ABI exports",
-        map(&artifact, trial, store, trust),
-    )?;
     LIBRARY.set(loaded).map_err(|_| Error::BadArtifact)
 }
 
+/// The release this process loaded, for the screen and the shell service.
+fn note_running(artifact: &VerifiedArtifact) {
+    diagnostic_note(format_args!("runtime: sequence {}", artifact.sequence()));
+    if let Ok(mut slot) = ACTIVE_SHA.lock() {
+        *slot = Some(artifact.sha256().to_owned());
+    }
+    if let Ok(mut slot) = ACTIVE_SEQUENCE.lock() {
+        *slot = Some(artifact.sequence());
+    }
+}
+
 /// The digest of the runtime this process verified, for the shell service to check.
+/// The release number of the runtime this process loaded, for the screen.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_rycont_outerlock_RuntimeBootstrap_activeRuntimeSequence(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jint {
+    ACTIVE_SEQUENCE
+        .lock()
+        .ok()
+        .and_then(|slot| *slot)
+        .map(|sequence| sequence as jint)
+        .unwrap_or(-1)
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_rycont_outerlock_RuntimeBootstrap_activeRuntimeSha256(
     env: JNIEnv<'_>,
@@ -249,7 +288,7 @@ pub extern "system" fn Java_dev_rycont_outerlock_RuntimeBootstrap_activeRuntimeS
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_rycont_outerlock_RuntimeBootstrap_prepareNative(
     mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
+    class: JClass<'_>,
     root: JString<'_>,
     package: JString<'_>,
     spki: JByteArray<'_>,
@@ -274,13 +313,27 @@ pub extern "system" fn Java_dev_rycont_outerlock_RuntimeBootstrap_prepareNative(
             "APK signing certificate trust",
             installed_trust(&env, &spki),
         )?;
+        // Whether the release that was running when this process last died crashed
+        // before it ever showed a window. API 30 and up answer from the system's own
+        // exit records; below that there is no such record and nothing is marked bad.
+        let mut crashed_since = |since: u64| {
+            env.call_static_method(
+                &class,
+                "lastExitWasCrash",
+                "(J)Z",
+                &[JValue::Long(since as i64)],
+            )
+            .ok()
+            .and_then(|value| value.z().ok())
+            .unwrap_or(false)
+        };
         match mode {
-            // Background work runs the committed runtime and never uses the network.
-            0 => startup(root, trust, false, false),
+            // Background work runs the active runtime and never uses the network.
+            0 => startup(root, trust, false, false, &mut crashed_since),
             // Nothing to run yet: the launcher may download one before the window opens.
-            1 => startup(root, trust, true, true),
+            1 => startup(root, trust, true, true, &mut crashed_since),
             // A normal launch adopts a runtime staged by an earlier check, offline.
-            3 => startup(root, trust, true, false),
+            3 => startup(root, trust, true, false, &mut crashed_since),
             _ => Err(Error::BadArtifact),
         }
     })();
@@ -631,10 +684,9 @@ pub extern "system" fn Java_dev_rycont_outerlock_RuntimeBootstrap_readyNative(
     _class: JClass<'_>,
 ) -> jboolean {
     let result = (|| {
-        let loaded = LIBRARY.get().ok_or(Error::BadArtifact)?;
-        if let Some(manifest) = &loaded.trial {
-            loaded.store.commit(&loaded.trust, manifest)?;
-        }
+        // The window is up. Nothing to commit: the running release is the active
+        // one, and a crash from here is what marks it bad on the next start.
+        LIBRARY.get().ok_or(Error::BadArtifact)?;
         Ok::<(), Error>(())
     })();
     if result.is_ok() { JNI_TRUE } else { JNI_FALSE }

@@ -89,6 +89,8 @@ export component AppWindow inherits Window {
     in property <[TargetRow]> unlock-targets;
     callback toggle-target(string);
     in property <string> status;
+    // "APK 132 · 런타임 133", from the platform; empty on the desktop.
+    in property <string> runtime-label;
     // 비어 있지 않으면 홈에 Shizuku 재시도 카드가 뜬다.
     in property <string> shizuku-problem;
     // The unlock sheet floats above whatever screen is showing; it is not a route.
@@ -239,6 +241,12 @@ export component AppWindow inherits Window {
                         }
                     }
                     if root.status != "" : Note { text: root.status; color: #813A27; }
+                    if root.runtime-label != "" : Text {
+                        text: root.runtime-label;
+                        color: Theme.faint;
+                        font-size: 11px;
+                        horizontal-alignment: center;
+                    }
                     Rectangle { vertical-stretch: 2; }
                 }
             }

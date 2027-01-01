@@ -61,6 +61,7 @@ fn render(ui: &AppWindow, v: View) {
     ui.set_emergency_active(v.emergency_active);
     ui.set_has_home(v.home);
     ui.set_balance(v.balance.into());
+    ui.set_runtime_label(v.runtime_label.into());
     ui.set_open_until(v.open_until.into());
     ui.set_open_active(v.open_active);
     ui.set_open_targets(slint::ModelRc::new(slint::VecModel::from(

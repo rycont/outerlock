@@ -11,6 +11,10 @@ pub trait Platform: Send + Sync + 'static {
     fn application_label(&self, _: &str) -> Option<String> {
         None
     }
+    /// What this install is actually running, when the platform can say.
+    fn runtime_label(&self) -> Option<String> {
+        None
+    }
     fn signal_runtime_ready(&self) {}
     fn ui_is_active(&self) -> bool {
         true

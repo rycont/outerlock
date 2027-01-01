@@ -39,6 +39,8 @@ pub struct View {
     pub social_can_open: bool,
     pub emergency: bool,
     pub emergency_active: bool,
+    /// "APK 132 · 런타임 133", when the platform can say what it runs.
+    pub runtime_label: String,
     pub home: bool,
     pub balance: String,
     pub open_until: String,
@@ -420,6 +422,11 @@ impl Controller {
             return;
         }
         self.view.signed_in = true;
+        if self.view.runtime_label.is_empty()
+            && let Some(label) = self.platform.runtime_label()
+        {
+            self.view.runtime_label = label;
+        }
         // 긴급 해제는 서버의 견적과 무관하게 언제나 열 수 있는 2배 해제다.
         self.view.emergency = true;
         // A balance that never arrives leaves the screen saying it is still

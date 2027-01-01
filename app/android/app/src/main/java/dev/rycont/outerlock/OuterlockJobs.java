@@ -24,10 +24,9 @@ public final class OuterlockJobs extends Worker {
     @NonNull @Override public Result doWork(){
         int kind=getInputData().getInt("kind",0);
         if(kind!=POLICY&&kind!=PUSHED)return Result.failure();
-        // A launch can leave a runtime staged but not yet committed, so background
-        // work adopts one the way the window does: staged first, committed second,
-        // and never over the network.
-        boolean loaded=RuntimeBootstrap.startCached(getApplicationContext());
+        // Only the window adopts a release it has not run yet. A job has no place to
+        // notice a bad start, so it always runs the active one.
+        boolean loaded=RuntimeBootstrap.loadCached(getApplicationContext());
         boolean ran=loaded&&runNative(new PhoneServices(getApplicationContext(),null),kind);
         android.util.Log.i("OuterlockJobs","work kind="+kind+" runtime="+loaded+" ran="+ran+" attempt="+getRunAttemptCount());
         if(ran)return Result.success();
