@@ -91,12 +91,20 @@ export default {
                             'cache-control': 'no-store',
                             'x-content-type-options': 'nosniff',
                             'referrer-policy': 'no-referrer',
+                            'permissions-policy':
+                                'publickey-credentials-get=(self), publickey-credentials-create=(self)',
                             'content-security-policy':
                                 // The passkey provider is a browser extension: it injects
                                 // its page script into these documents, and without the
                                 // extension schemes that injection is blocked and only the
                                 // browser's own security-key dialog is left.
-                                "default-src 'none'; script-src 'unsafe-inline' moz-extension: chrome-extension:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+                                // A passkey provider is a browser extension: it injects a
+                                // page script and talks to its own background page. The
+                                // extension origins are named in script-src (the injected
+                                // element) and connect-src (that conversation), and the
+                                // WebAuthn features are granted explicitly rather than left
+                                // to the default so a provider's policy gate sees a yes.
+                                "default-src 'self'; script-src 'unsafe-inline' moz-extension: chrome-extension:; connect-src 'self' moz-extension: chrome-extension:; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'",
                         },
                     },
                 )

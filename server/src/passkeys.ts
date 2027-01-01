@@ -303,6 +303,21 @@ const reason = (error) => {
 }
 const fromBase64url = (value) => Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')), (c) => c.charCodeAt(0))
 const toBase64url = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')
+// A passkey provider (a password manager's extension) answers by replacing
+// navigator.credentials.get in this document. A native-looking function means no
+// provider took the page, and the browser's own security-key dialog is all that
+// will appear. This is reported, never trusted: the request goes out either way.
+const providerPresent = () => {
+  try {
+    return !/\\[native code\\]/.test(String(navigator.credentials.get))
+  } catch (error) {
+    return false
+  }
+}
+const describeProvider = () =>
+  providerPresent()
+    ? '패스키 제공자 감지됨'
+    : '패스키 제공자 감지 안 됨 (브라우저 기본 보안키 대화상자만 뜹니다)'
 const run = async () => {
   const request = new URLSearchParams(location.hash.slice(1)).get('request')
   if (!request) return '앱에서 다시 시도해 주세요: 요청이 없습니다'
@@ -331,9 +346,10 @@ const run = async () => {
   location.replace('outerlock://auth#response=' + answer)
   return '앱으로 돌아갔습니다. 창이 열리지 않으면 Outerlock 이 설치되어 있는지 확인해 주세요.'
 }
+say('아래 버튼을 누르면 이 브라우저의 패스키로 로그인합니다. / ' + describeProvider())
 go.onclick = async () => {
   go.disabled = true
-  say('패스키를 확인하는 중')
+  say('패스키를 확인하는 중 / ' + describeProvider())
   try {
     const message = await run()
     if (message) { say(message); go.disabled = false }

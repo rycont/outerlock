@@ -11,7 +11,7 @@ const script = () => {
 
 const base64url = (value: string) => Buffer.from(value).toString('base64url')
 
-type Seen = { publicKey?: any }
+type Seen = { publicKey?: any; native?: boolean }
 
 const run = async (hash: string, credential: unknown, seen: Seen = {}) => {
     const status = { textContent: '' }
@@ -22,10 +22,15 @@ const run = async (hash: string, credential: unknown, seen: Seen = {}) => {
         location: { hash, replace: (url: string) => redirects.push(url) },
         navigator: {
             credentials: {
-                get: async (options: { publicKey: unknown }) => {
-                    seen.publicKey = options.publicKey
-                    return credential
-                },
+                get: Object.assign(
+                    async (options: { publicKey: unknown }) => {
+                        seen.publicKey = options.publicKey
+                        return credential
+                    },
+                    // A page with no passkey provider sees the browser's native
+                    // function; the harness reports whichever it is given.
+                    seen.native ? { toString: () => 'function get() { [native code] }' } : {},
+                ),
             },
         },
         TextDecoder,
@@ -63,6 +68,16 @@ const options = () => ({
 })
 
 describe('the desktop login page', () => {
+    it('says whether a passkey provider took the page', async () => {
+        const withoutProvider: Seen = { native: true }
+        const quiet = await run(request('D'.repeat(24), options()), assertionCredential(), withoutProvider)
+        expect(quiet.status.textContent).toContain('감지 안 됨')
+
+        const withProvider: Seen = {}
+        const loud = await run(request('D'.repeat(24), options()), assertionCredential(), withProvider)
+        expect(loud.status.textContent).toContain('감지됨')
+    })
+
     it('waits for the button before asking for a passkey', async () => {
         const seen: Seen = {}
         const page = await run(request('E'.repeat(24), options()), assertionCredential(), seen)
