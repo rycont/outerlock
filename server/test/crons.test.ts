@@ -14,7 +14,7 @@ beforeAll(() => {
     database = made.database
     env = { DB: made.db }
     database.exec(`
-CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL, groups TEXT NOT NULL) STRICT;
+CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL) STRICT;
 CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
  closed_at INTEGER, rate REAL NOT NULL, wildcard INTEGER NOT NULL) STRICT;
 CREATE TABLE session_targets (session_id TEXT NOT NULL, entity_name TEXT NOT NULL, PRIMARY KEY(session_id, entity_name)) STRICT;
@@ -22,7 +22,7 @@ CREATE TABLE ledger (id TEXT PRIMARY KEY, at INTEGER NOT NULL, delta_seconds INT
  kind TEXT NOT NULL, reason TEXT NOT NULL, operation TEXT UNIQUE) STRICT;
 CREATE TABLE devices (id TEXT PRIMARY KEY, platform TEXT NOT NULL, token TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE feature_state (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT;
-INSERT INTO entities VALUES ('x.com','dns','[]');
+INSERT INTO entities VALUES ('x.com','dns');
 `)
 })
 

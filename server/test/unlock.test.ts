@@ -19,7 +19,7 @@ beforeAll(() => {
     // These tests are about the lock itself; the device secret has its own test.
     env = { DB: made.db, LOCKED_GRACE_UNTIL: String(Date.now() + 60_000) }
     database.exec(`
-CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL, groups TEXT NOT NULL) STRICT;
+CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL) STRICT;
 CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
  closed_at INTEGER, rate REAL NOT NULL, wildcard INTEGER NOT NULL) STRICT;
 CREATE TABLE session_targets (session_id TEXT NOT NULL, entity_name TEXT NOT NULL, PRIMARY KEY(session_id, entity_name)) STRICT;
@@ -40,9 +40,9 @@ CREATE TABLE oauth_tokens (hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, kind 
  scope TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
 INSERT INTO ledger (id, at, delta_seconds, kind, reason) VALUES ('fund', 0, 3600, 'deposit', 'fixture');
 INSERT INTO feature_state VALUES ('app-switch', 1, 0);
-INSERT INTO entities VALUES ('com.android.vending','android','["phone","com.android.vending"]');
-INSERT INTO entities VALUES ('x.com','dns','["x.com"]');
-INSERT INTO entities VALUES ('vp','cli','["vp"]');
+INSERT INTO entities VALUES ('com.android.vending','android');
+INSERT INTO entities VALUES ('x.com','dns');
+INSERT INTO entities VALUES ('vp','cli');
 `)
 })
 
@@ -131,11 +131,11 @@ describe('the lock', () => {
         expect((rows[0] as any).delta_seconds).toBeLessThanOrEqual(0)
     })
 
-    it('opens a group by its name, which is what every entity also is', async () => {
+    it('opens the entries the caller names', async () => {
         const until = Date.now() + 60_000
         await call(
             router.unlockSet,
-            { until, targets: ['phone'] },
+            { until, targets: ['com.android.vending'] },
             { context: context() },
         )
         const view = await call(router.unlock, undefined, { context: context() })
@@ -145,7 +145,7 @@ describe('the lock', () => {
         await call(router.unlockSet, { until: 0 }, { context: context() })
     })
 
-    it('refuses a group the catalog does not have', async () => {
+    it('refuses a name the catalog does not have', async () => {
         await expect(
             call(
                 router.unlockSet,

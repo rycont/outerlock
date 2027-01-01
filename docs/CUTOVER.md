@@ -208,9 +208,8 @@ any finite, non-negative number is accepted, and the close books
 a free window means belongs to the client. `GET /unlock` reports the open
 window's own rate, and 1 while nothing is open. Closing is never gated.
 
-`targets` names groups. Every entity carries a group named after itself
-(migration 0004), so naming one entity and naming a group are one request, and
-an unknown group is `400 unknown_target`.
+`targets` names entries. A window covers exactly the entries it names, and a
+name the catalog does not have is `400 unknown_target`.
 
 The switch is only storage: turning it off no longer closes an open window. The
 app closes the window itself when it turns the mode off, and the assistant's

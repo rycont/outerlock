@@ -25,7 +25,6 @@ export const unlock = base
                 valibot.object({
                     name: valibot.string(),
                     kind: valibot.string(),
-                    groups: valibot.array(valibot.string()),
                 }),
             ),
             asOf: valibot.number(),
@@ -38,11 +37,7 @@ export const unlock = base
         const rows = open?.wildcard ? [] : await catalog(store)
         const opened = rows
             .filter((row) => open?.targets.includes(row.name))
-            .map((row) => ({
-                name: row.name,
-                kind: row.kind,
-                groups: row.groups,
-            }))
+            .map((row) => ({ name: row.name, kind: row.kind }))
         return {
             locked: open === null,
             relockAt: open?.endsAt ?? null,

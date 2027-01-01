@@ -18,7 +18,7 @@ export const unlockSet = base
         path: '/unlock',
         summary: 'Open or close the lock',
         description:
-            'Opens until the given time over the named groups, or closes now by naming a time that is not in the future. The close books the seconds that were actually open.',
+            'Opens until the given time over the named entries, or closes now by naming a time that is not in the future. The close books the seconds that were actually open.',
     })
     .use(owner)
     .input(
@@ -35,7 +35,7 @@ export const unlockSet = base
                 valibot.pipe(
                     valibot.array(valibot.string()),
                     valibot.description(
-                        'Group names to open. Every entity carries its own name as a group. Omit for everything.',
+                        'Entry names to open. Omit for everything.',
                     ),
                 ),
             ),
@@ -80,14 +80,12 @@ export const unlockSet = base
         // wildcard the caller actually asked for.
         const wildcard = wanted.length === 0
         const id = randomUUID()
-        // The caller names groups, and every entity carries its own name as a
-        // group, so naming a single entity and naming a group are one path.
+        // The caller names entries, and an entry is the only thing a window can
+        // cover: what it opens is exactly the names it was given.
         const opened = wildcard
             ? []
             : (await catalog(store))
-                  .filter((row) =>
-                      row.groups.some((group) => wanted.includes(group)),
-                  )
+                  .filter((row) => wanted.includes(row.name))
                   .map((row) => row.name)
         if (!wildcard && opened.length === 0)
             refuse('BAD_REQUEST', 'unknown_target')

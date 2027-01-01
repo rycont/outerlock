@@ -13,8 +13,7 @@ export const catalogList = base
         method: 'GET',
         path: '/catalog',
         summary: 'List the catalog',
-        description:
-            "Everything the server manages, with each entry's kind and groups.",
+        description: "Everything the server manages, with each entry's kind.",
     })
     .use(device)
     .output(
@@ -22,15 +21,10 @@ export const catalogList = base
             valibot.object({
                 name: valibot.string(),
                 kind: valibot.string(),
-                groups: valibot.array(valibot.string()),
             }),
         ),
     )
     .handler(async ({ context }) => {
         const rows = await catalog(db(context.env))
-        return rows.map((row) => ({
-            name: row.name,
-            kind: row.kind,
-            groups: row.groups,
-        }))
+        return rows.map((row) => ({ name: row.name, kind: row.kind }))
     })

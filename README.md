@@ -8,7 +8,7 @@
 ```bash
 $ curl -s https://outerlock.example.com/locked \
   -H "x-outerlock-device: $OUTERLOCK_DEVICE_SECRET"
-[{"name":"com.example.app","kind":"dns","groups":[]}, …]
+[{"name":"com.example.app","kind":"dns"}, …]
 ```
 
 여는 것도 한 줄이다. 패스키로 로그인한 소유자만 부를 수 있다.
