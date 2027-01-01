@@ -52,6 +52,9 @@ fn route(screen: Screen) -> Route {
 }
 
 fn render(ui: &AppWindow, v: View) {
+    // 트레이 아이콘은 열린 창이 없으면 잠금이다.
+    #[cfg(not(target_os = "android"))]
+    crate::desktop::tray::set_locked(!v.open_active);
     ui.set_signed_in(v.signed_in);
     ui.set_busy(v.busy);
     ui.set_social(v.social);
@@ -221,6 +224,28 @@ fn window(platform: Arc<dyn Platform>) -> Result<(), slint::PlatformError> {
     });
     ui.on_open_emergency(move |minutes| {
         let _ = commands.send(Command::Emergency(minutes.to_string()));
+    });
+    // A click on the tray icon shows or hides this window; the icon carries the
+    // lock state, so the window can stay closed.
+    #[cfg(not(target_os = "android"))]
+    crate::desktop::tray::start({
+        let ui = ui.as_weak();
+        let shown = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        move || {
+            let ui = ui.clone();
+            let shown = std::sync::Arc::clone(&shown);
+            let next = !shown.load(std::sync::atomic::Ordering::Relaxed);
+            shown.store(next, std::sync::atomic::Ordering::Relaxed);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui.upgrade() {
+                    if next {
+                        let _ = ui.show();
+                    } else {
+                        ui.hide();
+                    }
+                }
+            });
+        }
     });
     ui.show()?;
     // The router owns the back key; it needs the focus to receive it.

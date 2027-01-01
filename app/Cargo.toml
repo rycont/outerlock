@@ -29,7 +29,9 @@ slint-kit = "=0.9.0"
 getrandom = "0.4.4"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
+async-io = "2.7.0"
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "accessibility", "backend-winit", "renderer-software", "software-renderer-systemfonts"] }
+zbus = "6.12.0"
 
 [target.'cfg(target_os = "android")'.dependencies]
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "accessibility", "backend-android-activity-06", "renderer-software", "software-renderer-systemfonts"] }
