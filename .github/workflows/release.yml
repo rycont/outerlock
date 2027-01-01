@@ -151,10 +151,17 @@ jobs:
               print(0)
           PY
           )
-          if [ "$since" -le 0 ] || git log --since="@$since" --name-only --pretty=format: -- \
+          list=$RUNNER_TEMP/shell-paths.txt
+          git log --since="@$since" --name-only --pretty=format: -- \
               app/android app/hot-update app/ci \
-              app/Cargo.toml app/Cargo.lock app/build.rs |
-              grep -q .; then
+              app/Cargo.toml app/Cargo.lock app/build.rs >"$list"
+          # The list goes to a file before it is tested: a reader that exits on the
+          # first match SIGPIPEs git log, and pipefail then reads that 141 as "no
+          # shell changes", which is how a commit that touched app/android once
+          # published without its APK.
+          printf 'shell decision: since=%s\n' "$since"
+          grep . "$list" | sort -u | sed 's/^/  /' || true
+          if [ "$since" -le 0 ] || grep -q . "$list"; then
             printf 'shell=1\n' >>"$GITHUB_OUTPUT"
           else
             printf 'shell=0\n' >>"$GITHUB_OUTPUT"
