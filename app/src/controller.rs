@@ -509,12 +509,17 @@ impl Controller {
         if self.platform.is_phone() {
             // The device keeps its own secret for this read, so it works with no
             // session at all. Registering is what hands it over the first time.
-            if self.platform.device_secret().is_none()
-                && let Some(push) = self.platform.push_token()
+            // A token that changed is a token the server cannot deliver to, and it
+            // drops the device row on the first refused send, so the address is
+            // re-registered whenever it differs from the one already handed over.
+            if let Some(push) = self.platform.push_token()
+                && (self.platform.device_secret().is_none()
+                    || self.platform.registered_push_token().as_deref() != Some(push.as_str()))
                 && let Some(token) = self.token.as_ref()
                 && let Ok((_, secret)) = self.api.register_device(token, &push)
             {
                 let _ = self.platform.save_device_secret(&secret);
+                self.platform.mark_push_registered(&push);
             }
             if let Ok(names) = self.api.catalog(self.platform.device_secret().as_deref()) {
                 self.catalog_packages = names.into_iter().collect();

@@ -31,6 +31,12 @@ pub trait Platform: Send + Sync + 'static {
     fn push_token(&self) -> Option<String> {
         None
     }
+    /// The push token the server was last told about. A token that changed is a
+    /// token the server can no longer deliver to.
+    fn registered_push_token(&self) -> Option<String> {
+        None
+    }
+    fn mark_push_registered(&self, _: &str) {}
     fn save_session(&self, token: &str) -> Result<(), Error>;
     fn begin_passkey(
         &self,

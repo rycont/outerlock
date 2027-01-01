@@ -97,6 +97,14 @@ impl Platform for Phone {
     fn push_token(&self) -> Option<String> {
         self.text("pushToken").ok().filter(|value| !value.is_empty())
     }
+    fn registered_push_token(&self) -> Option<String> {
+        self.text("registeredPushToken")
+            .ok()
+            .filter(|value| !value.is_empty())
+    }
+    fn mark_push_registered(&self, token: &str) {
+        let _ = self.put("markPushRegistered", token);
+    }
     fn is_phone(&self) -> bool {
         true
     }

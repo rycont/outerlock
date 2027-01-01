@@ -137,6 +137,7 @@ public final class PhoneServices {
         }
     }
     public String pushToken(){return settings.getString("fcm_token","");}
+    public String registeredPushToken(){return settings.getString("registered_push","");}
     public boolean pushIsRegistered(String token){return token.equals(settings.getString("registered_push",""));}
     public boolean markPushRegistered(String token){
         synchronized(LOCK){return token.equals(pushToken()) && settings.edit().putString("registered_push",token).commit();}
