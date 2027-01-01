@@ -39,7 +39,7 @@ fn pixmap(locked: bool) -> (i32, i32, Vec<u8>) {
     // 몸통: 아래쪽 2/3의 둥근 사각형.
     for y in 9..20 {
         for x in 4..18 {
-            let corner = (y < 11 || y > 17) && (x < 6 || x > 15);
+            let corner = !(11..=17).contains(&y) && !(6..=15).contains(&x);
             if !corner {
                 put(x, y, 0xFF);
             }

@@ -241,7 +241,7 @@ fn window(platform: Arc<dyn Platform>) -> Result<(), slint::PlatformError> {
                     if next {
                         let _ = ui.show();
                     } else {
-                        ui.hide();
+                        let _ = ui.hide();
                     }
                 }
             });
