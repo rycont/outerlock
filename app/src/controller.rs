@@ -514,7 +514,7 @@ impl Controller {
             // re-registered whenever it differs from the one already handed over.
             if let Some(push) = self.platform.push_token()
                 && (self.platform.device_secret().is_none()
-                    || self.platform.registered_push_token().as_deref() != Some(push.as_str()))
+                    || !self.platform.push_is_registered(&push))
                 && let Some(token) = self.token.as_ref()
                 && let Ok((_, secret)) = self.api.register_device(token, &push)
             {

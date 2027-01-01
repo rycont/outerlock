@@ -77,6 +77,14 @@ impl Phone {
         self.call(|env, o| env.call_method(o, name, "()Z", &[])?.z())
             .unwrap_or(false)
     }
+    fn bool_arg(&self, name: &str, value: &str) -> bool {
+        self.call(|env, o| {
+            let s = env.new_string(value)?;
+            env.call_method(o, name, "(Ljava/lang/String;)Z", &[JValue::Object(&s)])?
+                .z()
+        })
+        .unwrap_or(false)
+    }
     fn put(&self, name: &str, value: &str) -> Result<(), Error> {
         self.call(|env, o| {
             let s = env.new_string(value)?;
@@ -97,10 +105,8 @@ impl Platform for Phone {
     fn push_token(&self) -> Option<String> {
         self.text("pushToken").ok().filter(|value| !value.is_empty())
     }
-    fn registered_push_token(&self) -> Option<String> {
-        self.text("registeredPushToken")
-            .ok()
-            .filter(|value| !value.is_empty())
+    fn push_is_registered(&self, token: &str) -> bool {
+        self.bool_arg("pushIsRegistered", token)
     }
     fn mark_push_registered(&self, token: &str) {
         let _ = self.put("markPushRegistered", token);
