@@ -18,6 +18,7 @@ pub(crate) enum Kind {
 struct Entity {
     name: String,
     kind: Kind,
+    groups: Vec<String>,
 }
 
 /// The rate the server books: one number, the multiple of the seconds a window
@@ -45,6 +46,7 @@ pub struct OpenPolicy {
 struct OpenTarget {
     name: String,
     kind: Kind,
+    groups: Vec<String>,
 }
 /// One entry the unlock sheet can open on its own: the name the server uses,
 /// and what to show for it.
@@ -112,6 +114,7 @@ impl OpenPolicy {
             if !safe_text(&t.name)
                 || t.name.len() > 255
                 || (t.kind == Kind::Android && !package_name(&t.name))
+                || t.groups.iter().any(|x| !safe_text(x))
                 || !seen.insert((t.kind, t.name.clone()))
             {
                 return None;
@@ -147,7 +150,7 @@ impl LockState {
             // One entry the device cannot enforce must not throw away the whole
             // catalog: a display label in the android list used to fail the parse
             // and leave the phone with no lock state at all.
-            if !safe_text(&e.name) {
+            if !safe_text(&e.name) || !e.groups.iter().all(|group| safe_text(group)) {
                 return None;
             }
             let key = (e.kind, e.name.clone());
@@ -328,21 +331,21 @@ mod tests {
             (34, 22, Vec::new())
         );
         assert_eq!(
-            policy(r#"{"locked":false,"relockAt":34,"remainingMs":22,"targets":[{"name":"example.com","kind":"dns"}]}"#).unwrap(),
+            policy(r#"{"locked":false,"relockAt":34,"remainingMs":22,"targets":[{"name":"example.com","kind":"dns","groups":[]}]}"#).unwrap(),
             (34, 22, vec![DisplayTarget { kind: Kind::Dns, name: "example.com".into() }])
         );
         assert!(policy(r#"{"locked":true,"relockAt":null,"remainingMs":null,"targets":[]}"#).is_none());
         assert!(policy(r#"{"locked":false,"relockAt":34,"remainingMs":0,"targets":[]}"#).is_none());
         assert!(policy(r#"{"locked":false,"relockAt":null,"remainingMs":22,"targets":[]}"#).is_none());
-        assert!(policy(r#"{"locked":false,"relockAt":34,"remainingMs":22,"targets":[{"name":"example.com","kind":"dns"},{"name":"example.com","kind":"dns"}]}"#).is_none());
+        assert!(policy(r#"{"locked":false,"relockAt":34,"remainingMs":22,"targets":[{"name":"example.com","kind":"dns","groups":[]},{"name":"example.com","kind":"dns","groups":[]}]}"#).is_none());
     }
     #[test]
     fn open_targets_resolve_android_names_and_prioritize_the_platform() {
         let body = r#"{"locked":false,"relockAt":34,"remainingMs":22,"targets":[
-            {"name":"example.com","kind":"dns"},
-            {"name":"example.org/news","kind":"network"},
-            {"name":"com.example.reader","kind":"android"},
-            {"name":"com.example.unknown","kind":"android"}
+            {"name":"example.com","kind":"dns","groups":[]},
+            {"name":"example.org/news","kind":"network","groups":[]},
+            {"name":"com.example.reader","kind":"android","groups":[]},
+            {"name":"com.example.unknown","kind":"android","groups":[]}
         ]}"#;
         let decode = || serde_json::from_str::<OpenPolicy>(body).unwrap();
         let (_, _, rows) = decode()
@@ -383,26 +386,26 @@ mod tests {
         assert!(LockState::decode("{}").is_none());
         assert!(!LockState::decode("[]").unwrap().locked);
         assert!(
-            LockState::decode(r#"[{"name":"a.example","kind":"dns"}]"#)
+            LockState::decode(r#"[{"name":"a.example","kind":"dns","groups":[]}]"#)
                 .unwrap()
                 .locked
         );
         // An android entry that is not a package name cannot be enforced, so it
         // is skipped: one bad row must not cost the device its whole catalog.
         assert!(
-            !LockState::decode(r#"[{"name":"a.b; exit","kind":"android"}]"#)
+            !LockState::decode(r#"[{"name":"a.b; exit","kind":"android","groups":[]}]"#)
                 .unwrap()
                 .locked
         );
         assert!(
-            LockState::decode(r#"[{"name":"com.example.reader","kind":"android"}]"#)
+            LockState::decode(r#"[{"name":"com.example.reader","kind":"android","groups":[]}]"#)
                 .unwrap()
                 .packages
                 .contains("com.example.reader")
         );
         // A repeated row is the same target twice, not a reason to drop the rest.
         let repeated = LockState::decode(
-            r#"[{"name":"a.b","kind":"android"},{"name":"a.b","kind":"android"}]"#,
+            r#"[{"name":"a.b","kind":"android","groups":[]},{"name":"a.b","kind":"android","groups":[]}]"#,
         )
         .unwrap();
         assert_eq!(repeated.packages.len(), 1);
@@ -410,12 +413,13 @@ mod tests {
     #[test]
     fn locked_state_keeps_the_final_cli_and_network_decisions() {
         const ROWS: [&str; 6] = [
-            r#"{"name":"pnpm","kind":"cli"}"#,
-            r#"{"name":"block program pnpm","kind":"network"}"#,
-            r#"{"name":"block https://news.example/x program vp","kind":"network"}"#,
-            r#"{"name":"import 6f1c0a1e-1f2b-4c3d-8e9f-0123456789ab","kind":"network"}"#,
-            r#"{"name":"block program vp","kind":"network"}"#,
-            r#"{"name":"com.example.reader","kind":"android"}"#,
+            r#"{"name":"pnpm","kind":"cli","groups":[]}"#,
+            r#"{"name":"block program pnpm","kind":"network","groups":[]}"#,
+            // A group on the entry changes nothing: the kind is what decides.
+            r#"{"name":"block https://news.example/x program vp","kind":"network","groups":["pluck"]}"#,
+            r#"{"name":"import 6f1c0a1e-1f2b-4c3d-8e9f-0123456789ab","kind":"network","groups":[]}"#,
+            r#"{"name":"block program vp","kind":"network","groups":[]}"#,
+            r#"{"name":"com.example.reader","kind":"android","groups":[]}"#,
         ];
         let body = format!("[{}]", ROWS.join(","));
         let state = LockState::decode(&body).unwrap_or_else(|| panic!("decode failed: {body}"));
@@ -430,9 +434,9 @@ mod tests {
             ]
         );
         assert_eq!(state.packages.len(), 1);
-        assert!(LockState::decode(r#"[{"id":"pn pm","kind":"CLI"}]"#).is_none());
+        assert!(LockState::decode(r#"[{"id":"pn pm","kind":"CLI","groups":[]}]"#).is_none());
         assert!(
-            LockState::decode(r#"[{"id":"block https://a.example/\n","kind":"Network"}]"#)
+            LockState::decode(r#"[{"id":"block https://a.example/\n","kind":"Network","groups":[]}]"#)
                 .is_none()
         );
     }

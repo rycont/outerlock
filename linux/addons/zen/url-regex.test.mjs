@@ -65,3 +65,18 @@ test('malformed and unbounded regex do not disable other blocks', async () => {
   assert.equal(f.matches('https://other.invalid/x'), false);
   assert.equal(f.matches('https://okay.invalid/'), true);
 });
+
+test('a group on an entry changes nothing, and a malformed one is refused', async () => {
+  const f = await fixture([
+    {name: 'block grouped.invalid', kind: 'network', groups: ['pluck']},
+    {name: String.raw`^https://pattern\.invalid/$`, kind: 'network', groups: ['url-regex']},
+    {name: 'x.example', kind: 'dns', groups: []},
+  ]);
+  assert.equal(f.matches('https://grouped.invalid/'), true);
+  assert.equal(f.matches('https://pattern.invalid/'), true);
+  assert.equal(f.matches('https://x.example/'), false);
+  // A group that is not a name is still an invalid entity, and an invalid
+  // policy blocks nothing rather than half of it.
+  await f.replace([{name: 'block grouped.invalid', kind: 'network', groups: ['']}]);
+  assert.equal(f.matches('https://grouped.invalid/'), false);
+});

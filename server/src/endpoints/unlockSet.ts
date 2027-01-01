@@ -35,7 +35,7 @@ export const unlockSet = base
                 valibot.pipe(
                     valibot.array(valibot.string()),
                     valibot.description(
-                        'Entry names to open. Omit for everything.',
+                        'Entry or group names to open. Omit for everything.',
                     ),
                 ),
             ),
@@ -80,12 +80,17 @@ export const unlockSet = base
         // wildcard the caller actually asked for.
         const wildcard = wanted.length === 0
         const id = randomUUID()
-        // The caller names entries, and an entry is the only thing a window can
-        // cover: what it opens is exactly the names it was given.
+        // The caller names an entry or a group. Every entry is itself, so naming
+        // one entry is the same request; a group name reaches the entries that
+        // carry it, and no entry carries a group until one is written.
         const opened = wildcard
             ? []
             : (await catalog(store))
-                  .filter((row) => wanted.includes(row.name))
+                  .filter(
+                      (row) =>
+                          wanted.includes(row.name) ||
+                          row.groups.some((group) => wanted.includes(group)),
+                  )
                   .map((row) => row.name)
         if (!wildcard && opened.length === 0)
             refuse('BAD_REQUEST', 'unknown_target')

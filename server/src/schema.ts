@@ -12,6 +12,8 @@ export const entities = sqliteTable('entities', {
     name: text('name').primaryKey(),
     /** android | dns | cli | network */
     kind: text('kind').notNull(),
+    /** Group labels on this entry. Empty until someone fills them. */
+    groups: text('groups', { mode: 'json' }).$type<string[]>().notNull(),
 })
 
 /** One open window. Empty targets with wildcard 0 means nothing is open. */

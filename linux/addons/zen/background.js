@@ -22,13 +22,23 @@ function strictString(value) {
   return typeof value === "string" && value.trim() !== "" && !/[\r\n\0]/.test(value);
 }
 
+// The server may label an entry with groups. Nothing here reads them: what an
+// entry does is its kind, and a label must not change that.
+function onlyKnownKeys(entity) {
+  const keys = Object.keys(entity);
+  if (keys.length < 2 || keys.length > 3) return false;
+  if (!keys.includes("name") || !keys.includes("kind")) return false;
+  const groups = entity.groups;
+  return groups === undefined || (Array.isArray(groups) && groups.every(strictString));
+}
+
 function parsePolicy(entities) {
   if (!Array.isArray(entities)) throw new Error("Invalid effective policy");
   const seen = new Set(), rules = new Set(), regex = [];
   for (const entity of entities) {
     if (!entity || Array.isArray(entity) || typeof entity !== "object" ||
-        Object.keys(entity).length !== 2 || !strictString(entity.name) ||
-        !ENTITY_KINDS.has(entity.kind)) throw new Error("Invalid entity");
+        !strictString(entity.name) || !ENTITY_KINDS.has(entity.kind) ||
+        !onlyKnownKeys(entity)) throw new Error("Invalid entity");
     const key = `${entity.kind}\0${entity.name}`;
     if (seen.has(key)) throw new Error("Duplicate entity");
     seen.add(key);

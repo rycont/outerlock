@@ -13,7 +13,7 @@ export const locked = base
         path: '/locked',
         summary: 'Read the lock list',
         description:
-            'What must be locked right now, with the kind the device applies.',
+            'What must be locked right now, with the kind and groups the device applies.',
     })
     .use(device)
     .output(
@@ -21,6 +21,7 @@ export const locked = base
             valibot.object({
                 name: valibot.string(),
                 kind: valibot.string(),
+                groups: valibot.array(valibot.string()),
             }),
         ),
     )
@@ -31,5 +32,9 @@ export const locked = base
         const rows = await catalog(store)
         return rows
             .filter((row) => !open?.targets.includes(row.name))
-            .map((row) => ({ name: row.name, kind: row.kind }))
+            .map((row) => ({
+                name: row.name,
+                kind: row.kind,
+                groups: row.groups,
+            }))
     })
