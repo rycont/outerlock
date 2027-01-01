@@ -10,6 +10,7 @@ Usage: ci/publish-apk.py <apk-path> <version-code> <version-name>
 Environment: CLOUDFLARE_ACCOUNT_ID, R2_BUCKET
 """
 import json
+import release_catalog
 import os
 import re
 import subprocess
@@ -60,13 +61,11 @@ else:
 if not isinstance(manifest, dict):
     raise RuntimeError("latest.json is not an object; deployment stopped")
 
-manifest["android"] = {
-    "versionCode": version_code,
-    "versionName": version_name,
-    "url": f"/releases/{key}",
-    "sha256": sha256,
-    "size": size,
-}
+# The install APK has its own slot: publishing it must not move the runtime a
+# device runs, and it must not touch the extension the catalog already carries.
+manifest = release_catalog.with_install_apk(
+    manifest, "android-shell-apk", version_code, version_name,
+    f"/releases/{key}", sha256, size)
 Path("/tmp/latest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 cf("put", "latest.json", "--file", "/tmp/latest.json", "--content-type", "application/json")
-print("latest.json android entry updated")
+print("latest.json android-shell-apk entry updated")

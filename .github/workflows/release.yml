@@ -220,6 +220,8 @@ jobs:
         run: |
           set -euo pipefail
           bash ci/check-linux.sh
+      - name: The release catalog keeps the slots a build does not own
+        run: python3 ci/test-release-catalog.py
 
   build-linux:
     needs: changes

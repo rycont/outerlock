@@ -66,6 +66,14 @@ describe('releases', () => {
         expect(response!.status).toBe(503)
     })
 
+    it('accepts a slot that points at the channel its artifact lives in', async () => {
+        const response = await call(
+            '/releases/manifest',
+            env({ android: { ...manifest.android, url: '/releases/android-runtime/outerlock-147-a.so' } }),
+        )
+        expect(response!.status).toBe(200)
+    })
+
     it('answers 404 before anything is published', async () => {
         expect((await call('/releases/manifest', env(null)))!.status).toBe(404)
     })

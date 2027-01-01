@@ -4,13 +4,32 @@ import type { Env } from './db.ts'
 
 const PLATFORMS = ['android', 'desktop', 'zen'] as const
 
-const valid = (item: any, platform: string) =>
+// Channels an artifact may really live in. A slot names what it is; the address
+// names where the bytes are, and those are not the same word: a runtime slot
+// points at android-runtime/ or linux-runtime/, the install APK at android-shell/.
+const CHANNELS = new Set([
+    'android-runtime',
+    'android-shell',
+    'linux-runtime',
+    'android',
+    'desktop',
+    'linux',
+    'zen',
+])
+
+const channelOf = (url: string) => url.split('/')[2] ?? ''
+
+const valid = (item: any, slot: string) =>
     Number.isSafeInteger(item?.versionCode) &&
     item.versionCode >= 1 &&
     typeof item.versionName === 'string' &&
     /^[A-Za-z0-9._+-]{1,80}$/.test(item.versionName) &&
     typeof item.url === 'string' &&
-    new RegExp(`^/releases/${platform}/[A-Za-z0-9._-]+$`).test(item.url) &&
+    /^\/releases\/[a-z0-9-]+\/[A-Za-z0-9._-]+$/.test(item.url) &&
+    CHANNELS.has(channelOf(item.url)) &&
+    // The extension is not a runtime: a slot that is not the extension must not
+    // point at it, and the extension must not point anywhere else.
+    (channelOf(item.url) === 'zen') === (slot === 'zen') &&
     Number.isSafeInteger(item.size) &&
     item.size >= 1 &&
     typeof item.sha256 === 'string' &&
