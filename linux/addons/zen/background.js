@@ -1,12 +1,12 @@
-/* Outerlock URL enforcement for Firefox and Zen. The public HTTPS endpoint
- * returns the currently enforced entities, not a full policy catalog. */
+/* Outerlock URL enforcement for Firefox and Zen. The desktop app already holds
+ * the device secret and publishes the lock decision; this asks it over native
+ * messaging instead of reading the server itself, so the browser never holds a
+ * credential. */
 "use strict";
 
-const POLICY_URL = "https://outerlock.rycont.workers.dev/locked";
+const HOST = "dev.rycont.outerlock";
 const POLL_MS = 20_000;
-const FETCH_TIMEOUT_MS = 5_000;
-const MAX_RESPONSE_BYTES = 1024 * 1024;
-const ENTITY_KINDS = new Set(["cli", "android", "dns", "network"]);
+const REPLY_TIMEOUT_MS = 5_000;
 const LEGACY_IMPORT = /^import [0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/;
 const RULE = /^block (?:program [A-Za-z0-9_.+-]{1,63}|(?:https?:\/\/)?[A-Za-z0-9._~:/%+?&=,@!#-]{1,2048}(?: program [A-Za-z0-9_.+-]{1,63})?)$/;
 const MAX_URL_REGEX = 64;
@@ -22,37 +22,23 @@ function strictString(value) {
   return typeof value === "string" && value.trim() !== "" && !/[\r\n\0]/.test(value);
 }
 
-// The server may label an entry with groups. Nothing here reads them: what an
-// entry does is its kind, and a label must not change that.
-function onlyKnownKeys(entity) {
-  const keys = Object.keys(entity);
-  if (keys.length < 2 || keys.length > 3) return false;
-  if (!keys.includes("name") || !keys.includes("kind")) return false;
-  const groups = entity.groups;
-  return groups === undefined || (Array.isArray(groups) && groups.every(strictString));
-}
-
-function parsePolicy(entities) {
-  if (!Array.isArray(entities)) throw new Error("Invalid effective policy");
-  const seen = new Set(), rules = new Set(), regex = [];
-  for (const entity of entities) {
-    if (!entity || Array.isArray(entity) || typeof entity !== "object" ||
-        !strictString(entity.name) || !ENTITY_KINDS.has(entity.kind) ||
-        !onlyKnownKeys(entity)) throw new Error("Invalid entity");
-    const key = `${entity.kind}\0${entity.name}`;
-    if (seen.has(key)) throw new Error("Duplicate entity");
-    seen.add(key);
-    // What an entry does is its kind, nothing else. A network entry is a Pluck
-    // rule; one written as a bounded URL pattern is a browser regex instead.
-    if (entity.kind !== "network" || LEGACY_IMPORT.test(entity.name)) continue;
-    if (entity.name.startsWith("^")) {
+/* The app answers with the lock decision it published: {"locked":bool,
+ * "rules":[lines]}. A rule line is a Pluck rule, or a bounded URL pattern. */
+function parsePolicy(reply) {
+  if (!reply || typeof reply !== "object" || Array.isArray(reply) ||
+      reply.error !== undefined || typeof reply.locked !== "boolean" ||
+      !Array.isArray(reply.rules)) throw new Error("Invalid policy reply");
+  const rules = new Set(), regex = [];
+  for (const line of reply.rules) {
+    if (!strictString(line) || LEGACY_IMPORT.test(line)) continue;
+    if (line.startsWith("^")) {
       // An unsupported regex must not discard the unrelated block list.
-      if (regex.length < MAX_URL_REGEX && validUrlRegex(entity.name)) regex.push(new RegExp(entity.name, "u"));
+      if (regex.length < MAX_URL_REGEX && validUrlRegex(line)) regex.push(new RegExp(line, "u"));
       continue;
     }
     // A rule says `block`; anything else is neither a rule nor a pattern, and
-    // one entry the browser cannot use must not cost it the whole block list.
-    if (entity.name.startsWith("block ")) rules.add(entity.name);
+    // one line the browser cannot use must not cost it the whole block list.
+    if (line.startsWith("block ")) rules.add(line);
   }
   if (rules.size > 512) throw new Error("Too many network rules");
   const hosts = [], urls = [];
@@ -71,7 +57,7 @@ function parsePolicy(entities) {
     if (pathPrefix && pathPrefix !== "/") urls.push({ host, pathPrefix });
     else hosts.push(host);
   }
-  return { locked: entities.length > 0, hosts, urls, regex };
+  return { locked: reply.locked, hosts, urls, regex };
 }
 
 function validUrlRegex(pattern) {
@@ -89,8 +75,6 @@ function hostMatch(rule, host) {
 
 function shouldBlock(details) {
   if (!policy.locked) return false;
-  // Keep the policy fetch working even if the Worker appears in its own rules.
-  if (details.url === POLICY_URL && details.originUrl?.startsWith(browser.runtime.getURL("/"))) return false;
   const url = new URL(details.url);
   if (url.protocol !== "http:" && url.protocol !== "https:") return false;
   const host = url.hostname.toLowerCase();
@@ -129,40 +113,43 @@ browser.webRequest.onBeforeRequest.addListener(
   ["blocking"]
 );
 
-async function readJSON(response) {
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let bytes = 0, text = "";
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > MAX_RESPONSE_BYTES) throw new Error("Effective policy too large");
-      text += decoder.decode(value, { stream: true });
+function refreshPolicy() {
+  // One connection per poll: a host that is missing, slow or gone answers with
+  // the open policy, and the next poll asks again.
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = next => {
+      if (settled) return;
+      settled = true;
+      policy = next;
+      resolve();
+    };
+    let port;
+    try {
+      port = browser.runtime.connectNative(HOST);
+    } catch {
+      return finish(OPEN);
     }
-    return JSON.parse(text + decoder.decode());
-  } finally {
-    reader.releaseLock();
-  }
-}
-
-async function refreshPolicy() {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const response = await fetch(POLICY_URL, {
-      method: "GET", credentials: "omit", cache: "no-store", redirect: "error",
-      referrerPolicy: "no-referrer", signal: controller.signal
+    if (!port) return finish(OPEN);
+    port.onMessage.addListener(reply => {
+      let next;
+      try {
+        next = parsePolicy(reply);
+      } catch {
+        next = OPEN;
+      }
+      try { port.disconnect(); } catch { /* already gone */ }
+      finish(next);
     });
-    if (!response.ok) throw new Error("Effective policy unavailable");
-    policy = parsePolicy(await readJSON(response));
-  } catch {
-    policy = OPEN;
-  } finally {
-    clearTimeout(timeout);
-    controller.abort();
-  }
+    port.onDisconnect.addListener(() => finish(OPEN));
+    try {
+      port.postMessage({ get: "policy" });
+    } catch {
+      finish(OPEN);
+    }
+    // A host that never answers must not leave the previous decision standing.
+    setTimeout(() => finish(OPEN), REPLY_TIMEOUT_MS);
+  });
 }
 
 void refreshPolicy();

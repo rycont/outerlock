@@ -2,12 +2,13 @@
   "manifest_version": 2,
   "name": "Outerlock",
   "version": "1.4.0",
-  "description": "Outerlock desktop lock enforcement using the public effective policy.",
+  "description": "Outerlock desktop lock enforcement, read from the desktop app.",
   "permissions": [
     "webRequest",
     "webRequestBlocking",
     "<all_urls>",
-    "notifications"
+    "notifications",
+    "nativeMessaging"
   ],
   "background": {
     "scripts": [

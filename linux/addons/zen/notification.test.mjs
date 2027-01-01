@@ -8,11 +8,18 @@ const env = {
   AbortController, TextDecoder, URL,
   performance: {now: () => delay},
   setTimeout: () => 1, clearTimeout() {}, setInterval(f) {refresh = f;},
-  fetch: async () => {
-    if (rejected) throw new Error('offline');
-    return new Response(JSON.stringify([{name:'block qa.example/denied',kind:'network'}]));
-  },
-  browser: {runtime: {getURL: () => 'moz-extension://fixture/'},
+  browser: {runtime: {
+      getURL: () => 'moz-extension://fixture/',
+      connectNative() {
+        if (rejected) throw new Error('no host');
+        return {
+          onMessage: {addListener(f) {queueMicrotask(() => f({locked: true, rules: ['block qa.example/denied']}));}},
+          onDisconnect: {addListener() {}},
+          postMessage() {},
+          disconnect() {},
+        };
+      },
+    },
     webRequest: {onBeforeRequest: {addListener(f) {request = f;}}},
     notifications: {create(opts) {calls.push(opts); if (sendThrows) throw new Error('unavailable'); return Promise.resolve('fixture');}},
   },
