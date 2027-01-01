@@ -1,7 +1,0 @@
-{
-  "name": "dev.rycont.outerlock",
-  "description": "Reads the lock decision the Outerlock desktop app published.",
-  "path": "/var/lib/flatpak/app/dev.rycont.Outerlock/current/active/files/lib/outerlock/outerlock-zen-host",
-  "type": "stdio",
-  "allowed_extensions": ["outerlock@rycont.dev"]
-}
