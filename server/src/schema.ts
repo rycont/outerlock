@@ -68,6 +68,9 @@ export const passkeyCredentials = sqliteTable('passkey_credentials', {
     publicKey: text('public_key').notNull(),
     counter: integer('counter').notNull(),
     createdAt: integer('created_at').notNull(),
+    // What the authenticator said it can do. A password manager only offers a
+    // stored passkey when the request names a transport it can serve.
+    transports: text('transports'),
 })
 
 /** A challenge lives until the response that answers it arrives. */

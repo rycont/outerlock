@@ -150,6 +150,9 @@ export async function registrationVerify(request: Request, env: Env) {
             publicKey: bytes(credential.publicKey),
             counter: credential.counter,
             createdAt: Date.now(),
+            transports: transportsOf(credential.transports)
+                ? JSON.stringify(transportsOf(credential.transports))
+                : null,
         })
     await db(env)
         .delete(passkeyEnrolments)
@@ -162,8 +165,14 @@ export async function authenticationOptions(env: Env) {
     if (!existing.length) return fail('no passkey enrolled', 404)
     const options = await generateAuthenticationOptions({
         rpID: RP_ID(env),
+        // A password manager answers only for a transport it can serve, so a row
+        // without a stored list is offered as a platform or phone-held passkey.
         allowCredentials: existing.map((credential) => ({
             id: credential.id,
+            transports: transportsOf(credential.transports) ?? [
+                'internal',
+                'hybrid',
+            ],
         })),
         // The app refuses an attempt whose options ask for less than a real
         // user check, so the server asks for exactly that.
@@ -257,17 +266,36 @@ export async function logout(request: Request, env: Env) {
     })
 }
 
+/** What the authenticator said it can do, or the pair that covers a platform
+ * authenticator and a phone-held one when the row predates the column. */
+const transportsOf = (value: unknown): string[] | null => {
+    const known = ['usb', 'nfc', 'ble', 'internal', 'hybrid', 'smart-card']
+    const list = Array.isArray(value)
+        ? value
+        : typeof value === 'string' && value
+          ? JSON.parse(value)
+          : null
+    const kept = Array.isArray(list)
+        ? list.filter((entry) => known.includes(String(entry)))
+        : []
+    return kept.length ? kept : null
+}
+
 /** The page the desktop opens: it asks this browser for the passkey and hands the
  * answer back to the app through its own URL scheme. The request rides in the
- * fragment, so it never reaches this server. */
+ * fragment, so it never reaches this server. The button is not decoration: the
+ * passkey provider (a password manager's extension) injects its page script into
+ * this document, and a request sent before that script loads finds no provider. */
 export const appPage = () => `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>outerlock</title>
 <body>
-<p id="status" style="font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap">패스키를 확인하는 중</p>
+<button id="go" style="font: 15px/1.4 system-ui, sans-serif; padding: 10px 18px">패스키로 로그인</button>
+<p id="status" style="font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap">아래 버튼을 누르면 이 브라우저의 패스키로 로그인합니다.</p>
 <script type="module">
 const status = document.querySelector('#status')
+const go = document.querySelector('#go')
 const say = (text) => { status.textContent = text }
 const reason = (error) => {
   if (!error) return '알 수 없는 오류'
@@ -303,7 +331,18 @@ const run = async () => {
   location.replace('outerlock://auth#response=' + answer)
   return '앱으로 돌아갔습니다. 창이 열리지 않으면 Outerlock 이 설치되어 있는지 확인해 주세요.'
 }
-try { say(await run()) } catch (error) { say('패스키 실패 / ' + reason(error)); console.error(error) }
+go.onclick = async () => {
+  go.disabled = true
+  say('패스키를 확인하는 중')
+  try {
+    const message = await run()
+    if (message) { say(message); go.disabled = false }
+  } catch (error) {
+    say('패스키 실패 / ' + reason(error))
+    console.error(error)
+    go.disabled = false
+  }
+}
 </script>
 `
 

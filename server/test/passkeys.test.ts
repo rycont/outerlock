@@ -11,7 +11,7 @@ const env = () => {
     const made = d1()
     made.database.exec(`
 CREATE TABLE passkey_enrolments (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
-CREATE TABLE passkey_credentials (id TEXT PRIMARY KEY, public_key TEXT NOT NULL, counter INTEGER NOT NULL, created_at INTEGER NOT NULL) STRICT;
+CREATE TABLE passkey_credentials (id TEXT PRIMARY KEY, public_key TEXT NOT NULL, counter INTEGER NOT NULL, created_at INTEGER NOT NULL, transports TEXT) STRICT;
 CREATE TABLE passkey_challenges (challenge TEXT PRIMARY KEY, kind TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE passkey_sessions (token TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE oauth_clients (id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;
@@ -70,6 +70,26 @@ describe('authentication options', () => {
         expect(cookie).toContain('Secure')
         expect(cookie).toContain(body.challenge)
         expect(body.userVerification).toBe('required')
+    })
+
+    it('offers a stored transport list, and a usable default for rows without one', async () => {
+        const { env: bound, database } = env()
+        bound.PASSKEY_ORIGIN = 'https://outerlock.example.com'
+        const insert = database.prepare(
+            'INSERT INTO passkey_credentials (id, public_key, counter, created_at, transports) VALUES (?,?,?,?,?)',
+        )
+        insert.run('legacy', 'AAAA', 0, Date.now(), null)
+        insert.run('vault', 'BBBB', 0, Date.now(), JSON.stringify(['internal', 'hybrid']))
+        insert.run('key', 'CCCC', 0, Date.now(), JSON.stringify(['usb', 'nfc']))
+        const body = (await (await authenticationOptions(bound)).json()) as any
+        const offered = Object.fromEntries(
+            body.allowCredentials.map((entry: any) => [entry.id, entry.transports]),
+        )
+        // A password manager only answers when the request names a transport it
+        // can serve, so a row from before the column still gets a usable pair.
+        expect(offered.legacy).toEqual(['internal', 'hybrid'])
+        expect(offered.vault).toEqual(['internal', 'hybrid'])
+        expect(offered.key).toEqual(['usb', 'nfc'])
     })
 })
 

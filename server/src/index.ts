@@ -92,7 +92,11 @@ export default {
                             'x-content-type-options': 'nosniff',
                             'referrer-policy': 'no-referrer',
                             'content-security-policy':
-                                "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+                                // The passkey provider is a browser extension: it injects
+                                // its page script into these documents, and without the
+                                // extension schemes that injection is blocked and only the
+                                // browser's own security-key dialog is left.
+                                "default-src 'none'; script-src 'unsafe-inline' moz-extension: chrome-extension:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
                         },
                     },
                 )
