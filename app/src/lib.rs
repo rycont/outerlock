@@ -206,6 +206,7 @@ fn window(platform: Arc<dyn Platform>) -> Result<(), slint::PlatformError> {
     handler!(on_stop_social, Command::SocialOff);
     handler!(on_register_home, Command::Home);
     handler!(on_retry_shizuku, Command::RetryShizuku);
+    handler!(on_preview_open_extension, Command::InstallExtension);
     let tx = commands.clone();
     let weak = ui.as_weak();
     ui.on_close_window(move || {

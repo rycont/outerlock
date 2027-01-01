@@ -67,6 +67,8 @@ pub enum Command {
     Home,
     Emergency(String),
     RetryShizuku,
+    /// 설치 버튼: 서버가 게시한 브라우저 확장을 확인하고 브라우저로 연다.
+    InstallExtension,
     /// 서버가 잠금 변경을 밀어 줬다.
     LockChanged,
 }
@@ -258,6 +260,11 @@ impl Controller {
                 // notification carries what that response said.
                 self.push_pending = true;
                 self.next_sync = Instant::now();
+            }
+            Command::InstallExtension => {
+                if let Ok(url) = self.api.extension_install() {
+                    let _ = self.platform.open_uri(&url);
+                }
             }
             Command::RetryShizuku => {
                 // The card is an invitation to try again. Talking to Shizuku is also

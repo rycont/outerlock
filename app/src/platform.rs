@@ -21,6 +21,10 @@ pub trait Platform: Send + Sync + 'static {
             .filter(|value| !value.is_empty() && value.chars().all(|c| c.is_ascii_digit()))
             .map(|value| format!("런타임 {value}"))
     }
+    /// Opens an address in whatever this desktop uses for links.
+    fn open_uri(&self, url: &str) -> Result<(), Error> {
+        open_in_browser(url).map(|_| ()).map_err(|_| Error::Network)
+    }
     fn signal_runtime_ready(&self) {}
     fn ui_is_active(&self) -> bool {
         true
@@ -106,7 +110,7 @@ pub mod desktop {
         "outerlock-passkey-owner-desktop",
     ];
     /// PATH에서 도구를 찾는다. Flatpak 샌드박스에서는 런타임 경로가 다르다.
-    fn tool(name: &str) -> Option<std::path::PathBuf> {
+    pub(super) fn tool(name: &str) -> Option<std::path::PathBuf> {
         let path = std::env::var_os("PATH")?;
         std::env::split_paths(&path)
             .map(|dir| dir.join(name))
@@ -264,35 +268,7 @@ pub mod desktop {
             let cancelled = Arc::new(AtomicBool::new(false));
             let browser_url = attempt.browser_url()?;
             let listener = crate::desktop::auth::listen(attempt, commands, cancelled.clone())?;
-            let opened = match tool("xdg-open") {
-                Some(opener) => Command::new(opener)
-                    .arg(browser_url)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn(),
-                None => match tool("gdbus") {
-                    Some(gdbus) => Command::new(gdbus)
-                        .args([
-                            "call",
-                            "--session",
-                            "--dest",
-                            "org.freedesktop.portal.Desktop",
-                            "--object-path",
-                            "/org/freedesktop/portal/desktop",
-                            "--method",
-                            "org.freedesktop.portal.OpenURI.OpenURI",
-                            "",
-                            &browser_url,
-                            "{}",
-                        ])
-                        .stdin(Stdio::null())
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .spawn(),
-                    None => Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
-                },
-            };
+            let opened = open_in_browser(&browser_url);
             match opened {
                 Ok(mut child) => {
                     *auth = Some(cancelled);
@@ -348,5 +324,39 @@ pub mod desktop {
                 });
             }
         }
+    }
+}
+
+/// The desktop's own way of opening a link, without waiting for it to close.
+fn open_in_browser(url: &str) -> std::io::Result<std::process::Child> {
+    use std::process::Stdio;
+    if let Some(opener) = desktop::tool("xdg-open") {
+        return std::process::Command::new(opener)
+            .arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+    match desktop::tool("gdbus") {
+        Some(gdbus) => std::process::Command::new(gdbus)
+            .args([
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.portal.Desktop",
+                "--object-path",
+                "/org/freedesktop/portal/desktop",
+                "--method",
+                "org.freedesktop.portal.OpenURI.OpenURI",
+                "",
+                url,
+                "{}",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn(),
+        None => Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
     }
 }

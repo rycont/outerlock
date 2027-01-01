@@ -1,6 +1,7 @@
 use crate::model::{LockState, now_ms};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
@@ -267,6 +268,77 @@ impl Api {
     }
 
     /// 잠금 화면의 한 번의 읽기: 지금 열려 있는지, 언제 다시 잠기는지, 지금 열면 얼마인지.
+    /// The browser extension the server publishes: the address a browser
+    /// installs it from, after the bytes behind it match the digest the slot
+    /// names. A slot that is missing, or bytes that do not match, are an error
+    /// rather than a link the user would click and find broken.
+    pub fn extension_install(&self) -> Result<String, Error> {
+        #[derive(Deserialize)]
+        struct Slot {
+            url: String,
+            sha256: String,
+            size: u64,
+        }
+        #[derive(Deserialize)]
+        struct Manifest {
+            zen: Option<Slot>,
+        }
+        let manifest: Manifest = self.plain(&format!("{}/releases/manifest", self.1), 16_384)?;
+        let slot = manifest.zen.ok_or(Error::Malformed)?;
+        if !slot.url.starts_with("/releases/zen/")
+            || slot.url.contains("..")
+            || slot.sha256.len() != 64
+            || !slot.sha256.chars().all(|c| c.is_ascii_hexdigit())
+        {
+            return Err(Error::Malformed);
+        }
+        let target = format!("{}{}", self.1, slot.url);
+        let bytes = self.bytes(&target, 1_048_576)?;
+        if bytes.len() as u64 != slot.size {
+            return Err(Error::Malformed);
+        }
+        let digest = Sha256::digest(&bytes);
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        if !hex.eq_ignore_ascii_case(&slot.sha256) {
+            return Err(Error::Malformed);
+        }
+        Ok(target)
+    }
+
+    /// A JSON read that needs no credential.
+    fn plain<T: serde::de::DeserializeOwned>(&self, url: &str, limit: u64) -> Result<T, Error> {
+        let mut response = self
+            .0
+            .get(url)
+            .header("accept", "application/json")
+            .header("cache-control", "no-cache")
+            .call()
+            .map_err(|_| Error::Network)?;
+        let raw = response
+            .body_mut()
+            .with_config()
+            .limit(limit)
+            .read_to_string()
+            .map_err(|_| Error::Malformed)?;
+        serde_json::from_str(&raw).map_err(|_| Error::Malformed)
+    }
+
+    /// Bytes of a published artifact, bounded by what the caller expects.
+    fn bytes(&self, url: &str, limit: u64) -> Result<Vec<u8>, Error> {
+        let mut response = self
+            .0
+            .get(url)
+            .header("accept", "application/x-xpinstall")
+            .call()
+            .map_err(|_| Error::Network)?;
+        response
+            .body_mut()
+            .with_config()
+            .limit(limit)
+            .read_to_vec()
+            .map_err(|_| Error::Malformed)
+    }
+
     pub fn unlock_view(&self, token: &AccessToken) -> Result<UnlockView, Error> {
         self.get("/unlock", token)
     }
