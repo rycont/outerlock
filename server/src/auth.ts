@@ -53,45 +53,39 @@ const deviceToken = (request: Request) =>
     null
 
 /**
- * A device reads what it must enforce. The device carries its own secret, so
- * the catalog and the lock state are not readable by anyone who finds the URL.
- * The owner session is accepted too.
+ * One credential, one set of rights. A live passkey session, an OAuth token and
+ * the secret a device carries all authenticate the same person, so what a
+ * caller may do never depends on which one it presented. A device holds its own
+ * key rather than a password, and that key is as good as the session.
  */
-export const device = base.middleware(async ({ context, next }) => {
-    // The mail entry point already verified the sender.
+export const auth = base.middleware(async ({ context, next }) => {
     if (context.mail === true) return next({ context })
     const { env, request } = context
-    if (await isOwner(request, env)) return next({ context })
-    const value = deviceToken(request)
-    if (value) {
-        const row = await db(env)
-            .select()
-            .from(devices)
-            .where(eq(devices.secret, value))
-            .get()
-        if (row) return next({ context: { ...context, deviceId: row.id } })
-        return refuse('UNAUTHORIZED', 'not_authorized')
-    }
-    // The read needs the device's own secret or the owner session. There is no
-    // grace window: a deploy cannot reopen one, because none exists.
-    return refuse('UNAUTHORIZED', 'not_authorized')
-})
-
-export const owner = base.middleware(async ({ context, next }) => {
-    if (context.mail === true) return next({ context })
-    const { env, request } = context
+    // A request shape check, not a permission: the browser page and every client
+    // reach the same origin, and a mutation has to say where it came from.
     if (new URL(request.url).origin !== env.PASSKEY_ORIGIN)
         refuse('NOT_FOUND', 'not_found')
+    // A header a page cannot set without a preflight is not a cookie, so a
+    // request that carries one has already said where it came from.
+    const carriesCredential =
+        request.headers.has('Authorization') ||
+        request.headers.has('x-outerlock-device')
     if (
         !['GET', 'HEAD'].includes(request.method) &&
-        !request.headers.has('Authorization') &&
+        !carriesCredential &&
         request.headers.get('Origin') !== env.PASSKEY_ORIGIN
     )
         refuse('FORBIDDEN', 'not_authorized')
-    // The passkey session and an OAuth token are both the owner.
-    if (!(await isOwner(request, env))) {
-        context.resHeaders?.set('www-authenticate', 'Bearer')
-        refuse('UNAUTHORIZED', 'not_authorized')
+    if (await isOwner(request, env)) return next({ context })
+    const secret = deviceToken(request)
+    if (secret) {
+        const row = await db(env)
+            .select()
+            .from(devices)
+            .where(eq(devices.secret, secret))
+            .get()
+        if (row) return next({ context: { ...context, deviceId: row.id } })
     }
-    return next({ context })
+    context.resHeaders?.set('www-authenticate', 'Bearer')
+    return refuse('UNAUTHORIZED', 'not_authorized')
 })

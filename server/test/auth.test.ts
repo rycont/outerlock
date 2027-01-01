@@ -5,6 +5,7 @@ import { d1 } from './d1.ts'
 
 const ORIGIN = 'https://outerlock.rycont.workers.dev'
 const token = 'T'.repeat(43)
+const secret = 'S'.repeat(43)
 
 let env: any
 let database: import('node:sqlite').DatabaseSync
@@ -38,7 +39,7 @@ CREATE TABLE sessions (id TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, ends_at 
 CREATE TABLE session_targets (session_id TEXT NOT NULL, entity_name TEXT NOT NULL, PRIMARY KEY(session_id, entity_name)) STRICT;
 CREATE TABLE ledger (id TEXT PRIMARY KEY, at INTEGER NOT NULL, delta_seconds INTEGER NOT NULL,
  kind TEXT NOT NULL, reason TEXT NOT NULL, operation TEXT UNIQUE) STRICT;
-CREATE TABLE devices (id TEXT PRIMARY KEY, platform TEXT NOT NULL, token TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT;
+CREATE TABLE devices (id TEXT PRIMARY KEY, platform TEXT NOT NULL, token TEXT NOT NULL, secret TEXT, updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE feature_state (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE passkey_credentials (id TEXT PRIMARY KEY, public_key TEXT NOT NULL, counter INTEGER NOT NULL, created_at INTEGER NOT NULL, transports TEXT) STRICT;
 CREATE TABLE passkey_challenges (challenge TEXT PRIMARY KEY, kind TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
@@ -114,6 +115,36 @@ describe('who may call an owner endpoint', () => {
             context: context({ headers: { authorization: `Bearer ${token}` } }),
         })
         expect(view.locked).toBe(true)
+    })
+
+    it('lets a device secret do what a session does', async () => {
+        // One key, one set of rights: the device carries the key, so the device
+        // can open a window exactly like the signed-in page can.
+        database
+            .prepare('INSERT INTO devices VALUES (?, ?, ?, ?, ?)')
+            .run('dev-1', 'linux', 'push', secret, Date.now())
+        const opened = await call(
+            router.unlockSet,
+            { until: Date.now() + 60_000, rate: 1 },
+            {
+                context: context({
+                    method: 'POST',
+                    headers: { 'x-outerlock-device': secret },
+                }),
+            },
+        )
+        expect(opened.locked).toBe(false)
+        // And a session reads what a device reads.
+        const rows = await call(router.locked, undefined, {
+            context: context({ headers: { authorization: `Bearer ${token}` } }),
+        })
+        expect(Array.isArray(rows)).toBe(true)
+        await call(router.unlockSet, { until: 0 }, {
+            context: context({
+                method: 'POST',
+                headers: { 'x-outerlock-device': secret },
+            }),
+        })
     })
 
     it('lets a verified mail sender through without a session', async () => {

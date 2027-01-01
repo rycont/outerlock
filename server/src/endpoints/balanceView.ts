@@ -1,5 +1,5 @@
 import * as valibot from 'valibot'
-import { base, owner } from '../auth.ts'
+import { auth, base } from '../auth.ts'
 import { db } from '../db.ts'
 import { balance } from '../state.ts'
 import { ledger } from '../schema.ts'
@@ -13,7 +13,7 @@ export const balanceView = base
         description:
             'The balance in seconds: what is left to spend on unlocks.',
     })
-    .use(owner)
+    .use(auth)
     .output(valibot.object({ balanceSeconds: valibot.number() }))
     .handler(async ({ context }) => ({
         balanceSeconds: await balance(db(context.env)),

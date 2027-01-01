@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import * as valibot from 'valibot'
-import { base, owner, refuse } from '../auth.ts'
+import { auth, base, refuse } from '../auth.ts'
 import { db } from '../db.ts'
 import { catalog, close, current } from '../state.ts'
 import { sessionTargets, sessions } from '../schema.ts'
@@ -20,7 +20,7 @@ export const unlockSet = base
         description:
             'Opens until the given time over the named entries, or closes now by naming a time that is not in the future. The close books the seconds that were actually open.',
     })
-    .use(owner)
+    .use(auth)
     .input(
         valibot.strictObject({
             until: valibot.pipe(

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import * as valibot from 'valibot'
 import { eq } from 'drizzle-orm'
-import { base, owner, refuse } from '../auth.ts'
+import { auth, base, refuse } from '../auth.ts'
 import { db } from '../db.ts'
 import { devices } from '../schema.ts'
 
@@ -14,7 +14,7 @@ export const device = base
         description:
             'Stores the push token of a device and returns the secret it reads the lock with.',
     })
-    .use(owner)
+    .use(auth)
     .input(
         valibot.strictObject({
             platform: valibot.pipe(

@@ -1,5 +1,5 @@
 import * as valibot from 'valibot'
-import { base, device } from '../auth.ts'
+import { auth, base } from '../auth.ts'
 import { db } from '../db.ts'
 import { catalog } from '../state.ts'
 
@@ -16,7 +16,7 @@ export const catalogList = base
         description:
             "Everything the server manages, with each entry's kind and groups.",
     })
-    .use(device)
+    .use(auth)
     .output(
         valibot.array(
             valibot.object({

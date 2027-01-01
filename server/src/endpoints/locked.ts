@@ -1,5 +1,5 @@
 import * as valibot from 'valibot'
-import { base, device } from '../auth.ts'
+import { auth, base } from '../auth.ts'
 import { db } from '../db.ts'
 import { catalog, current } from '../state.ts'
 
@@ -15,7 +15,7 @@ export const locked = base
         description:
             'What must be locked right now, with the kind and groups the device applies.',
     })
-    .use(device)
+    .use(auth)
     .output(
         valibot.array(
             valibot.object({

@@ -1,5 +1,5 @@
 import * as valibot from 'valibot'
-import { base, owner } from '../auth.ts'
+import { auth, base } from '../auth.ts'
 import { db } from '../db.ts'
 import { featureState } from '../schema.ts'
 
@@ -12,7 +12,7 @@ export const featureClear = base
         description:
             'Turns a switch off. The server stores it; the app reads it and picks its screens.',
     })
-    .use(owner)
+    .use(auth)
     .input(
         valibot.object({
             name: valibot.pipe(

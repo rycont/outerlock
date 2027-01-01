@@ -1,5 +1,5 @@
 import * as valibot from 'valibot'
-import { base, owner } from '../auth.ts'
+import { auth, base } from '../auth.ts'
 import { db } from '../db.ts'
 import { featureState as switches } from '../schema.ts'
 
@@ -18,7 +18,7 @@ export const featureState = base
         description:
             'Every switch the app reads to decide what to show. The server stores them and never interprets one.',
     })
-    .use(owner)
+    .use(auth)
     .output(
         valibot.object({
             features: valibot.array(

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import * as valibot from 'valibot'
-import { base, owner, refuse } from '../auth.ts'
+import { auth, base, refuse } from '../auth.ts'
 import { db } from '../db.ts'
 import { catalog, current } from '../state.ts'
 import { sessions } from '../schema.ts'
@@ -14,7 +14,7 @@ export const unlock = base
         description:
             'What is open, until when, its rate, and the entries it covers.',
     })
-    .use(owner)
+    .use(auth)
     .output(
         valibot.object({
             locked: valibot.boolean(),

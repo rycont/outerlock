@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import * as valibot from 'valibot'
-import { base, owner } from '../auth.ts'
+import { auth, base } from '../auth.ts'
 import { db } from '../db.ts'
 import { ledger } from '../schema.ts'
 
@@ -13,7 +13,7 @@ export const balanceAppend = base
         description:
             'Adds or removes seconds on the balance with a reason. The same operation id is booked once.',
     })
-    .use(owner)
+    .use(auth)
     .input(
         valibot.strictObject({
             deltaSeconds: valibot.pipe(

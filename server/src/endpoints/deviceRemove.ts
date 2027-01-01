@@ -1,6 +1,6 @@
 import * as valibot from 'valibot'
 import { eq } from 'drizzle-orm'
-import { base, owner, refuse } from '../auth.ts'
+import { auth, base, refuse } from '../auth.ts'
 import { db } from '../db.ts'
 import { devices } from '../schema.ts'
 
@@ -13,7 +13,7 @@ export const deviceRemove = base
         description:
             'Deletes a device so it stops receiving pushes and can no longer read the lock.',
     })
-    .use(owner)
+    .use(auth)
     .input(
         valibot.object({
             id: valibot.pipe(
