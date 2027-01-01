@@ -273,33 +273,17 @@ impl Api {
     /// names. A slot that is missing, or bytes that do not match, are an error
     /// rather than a link the user would click and find broken.
     pub fn extension_install(&self) -> Result<String, Error> {
-        #[derive(Deserialize)]
-        struct Slot {
-            url: String,
-            sha256: String,
-            size: u64,
-        }
-        #[derive(Deserialize)]
-        struct Manifest {
-            zen: Option<Slot>,
-        }
-        let manifest: Manifest = self.plain(&format!("{}/releases/manifest", self.1), 16_384)?;
-        let slot = manifest.zen.ok_or(Error::Malformed)?;
-        if !slot.url.starts_with("/releases/zen/")
-            || slot.url.contains("..")
-            || slot.sha256.len() != 64
-            || !slot.sha256.chars().all(|c| c.is_ascii_hexdigit())
-        {
-            return Err(Error::Malformed);
-        }
-        let target = format!("{}{}", self.1, slot.url);
+        let manifest: Value =
+            self.plain(&format!("{}/releases/manifest", self.1), 16_384)?;
+        let (path, sha256, size) = extension_slot(&manifest).ok_or(Error::Malformed)?;
+        let target = format!("{}{}", self.1, path);
         let bytes = self.bytes(&target, 1_048_576)?;
-        if bytes.len() as u64 != slot.size {
+        if bytes.len() as u64 != size {
             return Err(Error::Malformed);
         }
         let digest = Sha256::digest(&bytes);
         let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-        if !hex.eq_ignore_ascii_case(&slot.sha256) {
+        if !hex.eq_ignore_ascii_case(&sha256) {
             return Err(Error::Malformed);
         }
         Ok(target)
@@ -803,5 +787,70 @@ mod owner_session_tests {
             AccessToken::restore(&expired),
             Err(Error::Credentials)
         ));
+    }
+}
+
+/// The address, digest and size the manifest's extension slot names, when it
+/// names a usable one. A slot that points somewhere else, or that carries a
+/// digest this code cannot compare, is not a slot to send anyone to.
+pub fn extension_slot(manifest: &Value) -> Option<(String, String, u64)> {
+    let slot = manifest.get("zen")?;
+    let url = slot.get("url")?.as_str()?;
+    let sha256 = slot.get("sha256")?.as_str()?;
+    let size = slot.get("size")?.as_u64()?;
+    if !url.starts_with("/releases/zen/") || url.contains("..") {
+        return None;
+    }
+    if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    if size == 0 || size > 1_048_576 {
+        return None;
+    }
+    Some((url.to_owned(), sha256.to_owned(), size))
+}
+
+#[cfg(test)]
+mod extension_slot_tests {
+    use super::extension_slot;
+    use serde_json::json;
+
+    fn manifest(url: &str, sha256: &str, size: u64) -> serde_json::Value {
+        json!({ "zen": { "versionName": "1.5.0", "url": url, "sha256": sha256, "size": size } })
+    }
+
+    #[test]
+    fn reads_the_published_slot() {
+        let slot = extension_slot(&manifest(
+            "/releases/zen/outerlock-1.5.0.xpi",
+            &"a".repeat(64),
+            13003,
+        ));
+        assert_eq!(
+            slot,
+            Some((
+                "/releases/zen/outerlock-1.5.0.xpi".to_owned(),
+                "a".repeat(64),
+                13003
+            ))
+        );
+    }
+
+    #[test]
+    fn refuses_a_slot_that_points_outside_the_extension_channel() {
+        assert!(extension_slot(&manifest(
+            "/releases/android-runtime/outerlock-147.so",
+            &"a".repeat(64),
+            10
+        ))
+        .is_none());
+        assert!(extension_slot(&manifest("/releases/zen/../secret", &"a".repeat(64), 10)).is_none());
+    }
+
+    #[test]
+    fn refuses_a_slot_without_a_usable_digest_or_size() {
+        assert!(extension_slot(&manifest("/releases/zen/x.xpi", "nope", 10)).is_none());
+        assert!(extension_slot(&manifest("/releases/zen/x.xpi", &"a".repeat(64), 0)).is_none());
+        assert!(extension_slot(&json!({})).is_none());
     }
 }
