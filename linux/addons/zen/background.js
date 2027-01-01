@@ -1,12 +1,13 @@
-/* Outerlock URL enforcement for Firefox and Zen. The desktop app already holds
- * the device secret and publishes the lock decision; this asks it over native
- * messaging instead of reading the server itself, so the browser never holds a
- * credential. */
+/* Outerlock URL enforcement for Firefox and Zen. The browser signs in with the
+ * owner's passkey the same way the desktop app does, keeps the session it gets
+ * back, and asks the server for the lock decision with it. Nothing is read from
+ * a native host: the extension is the client. */
 "use strict";
 
-const HOST = "dev.rycont.outerlock";
+const BASE = "https://outerlock.rycont.workers.dev";
+const LOGIN_PAGE = `${BASE}/auth/passkeys/extension#request=`;
+const SESSION_KEY = "session";
 const POLL_MS = 20_000;
-const REPLY_TIMEOUT_MS = 5_000;
 const LEGACY_IMPORT = /^import [0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/;
 const RULE = /^block (?:program [A-Za-z0-9_.+-]{1,63}|(?:https?:\/\/)?[A-Za-z0-9._~:/%+?&=,@!#-]{1,2048}(?: program [A-Za-z0-9_.+-]{1,63})?)$/;
 const MAX_URL_REGEX = 64;
@@ -113,44 +114,133 @@ browser.webRequest.onBeforeRequest.addListener(
   ["blocking"]
 );
 
+/* The session is the whole credential: a live passkey session the server minted
+ * for this browser. It lives in storage.local so a restart of the background
+ * page does not cost the owner another passkey tap. */
+async function readSession() {
+  try {
+    const stored = await browser.storage.local.get(SESSION_KEY);
+    const value = stored?.[SESSION_KEY];
+    return typeof value === "string" && value !== "" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+async function forgetSession() {
+  try {
+    await browser.storage.local.remove(SESSION_KEY);
+  } catch { /* a browser without storage is not a browser this runs in */ }
+  setNeedsLogin(true);
+}
+
+function setNeedsLogin(needed) {
+  try {
+    void browser.browserAction.setBadgeText({ text: needed ? "로그인" : "" });
+    void browser.browserAction.setTitle({
+      title: needed ? "Outerlock: 눌러서 패스키로 로그인" : "Outerlock"
+    });
+  } catch { /* the badge is a hint, never enforcement */ }
+}
+
+function toBase64url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64url(value) {
+  return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+}
+
+/* Opens the same login page the desktop app opens, pointed at the callback this
+ * extension reads. The server's page asks the browser for the passkey and hands
+ * the answer to that address instead of the app's URL scheme. */
+async function startLogin() {
+  const response = await fetch(`${BASE}/auth/passkeys/login/options`, {
+    method: "POST",
+    cache: "no-store"
+  });
+  if (!response.ok) throw new Error(`options ${response.status}`);
+  const options = await response.json();
+  const challenge = options?.challenge;
+  if (typeof challenge !== "string" || challenge === "") throw new Error("no challenge");
+  const request = toBase64url(new TextEncoder().encode(JSON.stringify({
+    flow_id: challenge,
+    public_key: options
+  })));
+  await browser.tabs.create({ url: LOGIN_PAGE + request });
+}
+
+/* The answer the login page left in its fragment, turned into a session. The
+ * server checks the signature, the challenge and the origin; a wrong or stale
+ * answer simply fails and nothing is stored. */
+async function finishLogin(encoded) {
+  if (typeof encoded !== "string" || encoded.length > 16 * 1024) throw new Error("bad answer");
+  const answer = JSON.parse(new TextDecoder().decode(fromBase64url(encoded)));
+  if (!answer || typeof answer.flow_id !== "string" || typeof answer.assertion !== "object" ||
+      answer.assertion === null) throw new Error("bad answer");
+  const response = await fetch(`${BASE}/auth/passkeys/login/verify`, {
+    method: "POST",
+    cache: "no-store",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(answer.assertion)
+  });
+  if (!response.ok) throw new Error(`verify ${response.status}`);
+  const body = await response.json();
+  if (body?.verified !== true || typeof body.session !== "string" || body.session === "") {
+    throw new Error("no session");
+  }
+  await browser.storage.local.set({ [SESSION_KEY]: body.session });
+  setNeedsLogin(false);
+  await refreshPolicy();
+}
+
+browser.runtime.onMessage.addListener((message) => {
+  if (!message || message.type !== "outerlock-login-answer") return undefined;
+  return finishLogin(message.answer).then(
+    () => ({ ok: true }),
+    () => ({ ok: false })
+  );
+});
+
+browser.browserAction.onClicked.addListener(() => {
+  void readSession().then((session) => session ? refreshPolicy() : startLogin()).catch(() => {});
+});
+
 function refreshPolicy() {
-  // One connection per poll: a host that is missing, slow or gone answers with
-  // the open policy, and the next poll asks again.
-  return new Promise(resolve => {
-    let settled = false;
-    const finish = next => {
-      if (settled) return;
-      settled = true;
-      policy = next;
-      resolve();
-    };
-    let port;
-    try {
-      port = browser.runtime.connectNative(HOST);
-    } catch {
-      return finish(OPEN);
+  // One request per poll. A server that is missing, slow or refusing answers
+  // with the open policy, and the next poll asks again; the previous decision
+  // never outlives the answer that carried it.
+  return readSession().then((session) => {
+    if (!session) {
+      policy = OPEN;
+      setNeedsLogin(true);
+      return undefined;
     }
-    if (!port) return finish(OPEN);
-    port.onMessage.addListener(reply => {
+    return fetch(`${BASE}/locked`, {
+      cache: "no-store",
+      headers: { authorization: `Bearer ${session}` }
+    }).then(async (response) => {
+      if (response.status === 401) {
+        await forgetSession();
+        policy = OPEN;
+        return;
+      }
+      if (!response.ok) throw new Error(String(response.status));
       let next;
       try {
-        next = parsePolicy(reply);
+        next = parsePolicy(await response.json());
       } catch {
         next = OPEN;
       }
-      try { port.disconnect(); } catch { /* already gone */ }
-      finish(next);
+      policy = next;
+    }).catch(() => {
+      policy = OPEN;
     });
-    port.onDisconnect.addListener(() => finish(OPEN));
-    try {
-      port.postMessage({ get: "policy" });
-    } catch {
-      finish(OPEN);
-    }
-    // A host that never answers must not leave the previous decision standing.
-    setTimeout(() => finish(OPEN), REPLY_TIMEOUT_MS);
+  }).catch(() => {
+    policy = OPEN;
   });
 }
 
+void readSession().then((session) => setNeedsLogin(!session)).catch(() => {});
 void refreshPolicy();
 setInterval(refreshPolicy, POLL_MS);

@@ -4,23 +4,27 @@ import test from 'node:test';
 import vm from 'node:vm';
 const js = await readFile(new URL('./background.js', import.meta.url), 'utf8');
 
-// The desktop app answers over native messaging; the fixture is that port.
+// The extension asks the server for the lock decision with its session; the
+// fixture is that server, and it refuses a request that carries no session.
 async function fixture(reply) {
-  let rows = reply, request, refresh, disconnect, missing = false;
-  const port = {
-    onMessage: {addListener(f) {this.handler = f;}},
-    onDisconnect: {addListener(f) {disconnect = f;}},
-    postMessage() { queueMicrotask(() => port.onMessage.handler(rows)); },
-    disconnect() {},
+  let rows = reply, request, refresh, missing = false;
+  const fetch = async (url, init = {}) => {
+    if (missing) throw new Error('offline');
+    if (String(url).endsWith('/locked')) {
+      const token = init.headers?.authorization ?? '';
+      if (!token.startsWith('Bearer ')) return {ok: false, status: 401, json: async () => ({})};
+      return {ok: true, status: 200, json: async () => rows};
+    }
+    return {ok: false, status: 404, json: async () => ({})};
   };
   vm.runInNewContext(js, {
     AbortController, TextDecoder, URL, performance: {now: () => 0},
     setTimeout: () => 1, clearTimeout() {}, setInterval(f) {refresh = f;},
+    fetch,
     browser: {
-      runtime: {connectNative: () => {
-        if (missing) throw new Error('no host');
-        return port;
-      }, getURL: () => 'moz-extension://fixture/'},
+      runtime: {getURL: () => 'moz-extension://fixture/', onMessage: {addListener() {}}},
+      browserAction: {onClicked: {addListener() {}}, setBadgeText() {}, setTitle() {}},
+      storage: {local: {get: async () => ({session: 'fixture-session'}), set: async () => {}, remove: async () => {}}},
       webRequest: {onBeforeRequest: {addListener(f) {request = f;}}},
     },
   });
@@ -28,8 +32,8 @@ async function fixture(reply) {
   return {
     matches: url => request({type:'xmlhttprequest', url, tabId:1}).cancel === true,
     replace: async next => { rows = next; await refresh(); },
-    disconnect: () => disconnect?.(),
     loseHost: () => { missing = true; },
+    disconnect: () => {},
   };
 }
 

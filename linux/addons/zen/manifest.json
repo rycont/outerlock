@@ -1,14 +1,28 @@
 {
   "manifest_version": 2,
   "name": "Outerlock",
-  "version": "1.4.0",
-  "description": "Outerlock desktop lock enforcement, read from the desktop app.",
+  "version": "1.5.0",
+  "description": "Outerlock desktop lock enforcement, read from the server with your passkey.",
   "permissions": [
     "webRequest",
     "webRequestBlocking",
     "<all_urls>",
     "notifications",
-    "nativeMessaging"
+    "storage"
+  ],
+  "browser_action": {
+    "default_title": "Outerlock"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://outerlock.rycont.workers.dev/auth/passkeys/extension*"
+      ],
+      "js": [
+        "callback.js"
+      ],
+      "run_at": "document_start"
+    }
   ],
   "background": {
     "scripts": [
