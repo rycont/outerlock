@@ -6,10 +6,9 @@ const POLICY_URL = "https://outerlock.rycont.workers.dev/locked";
 const POLL_MS = 20_000;
 const FETCH_TIMEOUT_MS = 5_000;
 const MAX_RESPONSE_BYTES = 1024 * 1024;
-const ENTITY_KINDS = new Set(["CLI", "Android", "DNS", "Network"]);
+const ENTITY_KINDS = new Set(["cli", "android", "dns", "network"]);
 const LEGACY_IMPORT = /^import [0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/;
 const RULE = /^block (?:program [A-Za-z0-9_.+-]{1,63}|(?:https?:\/\/)?[A-Za-z0-9._~:/%+?&=,@!#-]{1,2048}(?: program [A-Za-z0-9_.+-]{1,63})?)$/;
-const URL_REGEX_GROUP = "url-regex";
 const MAX_URL_REGEX = 64;
 const MAX_REGEX_INPUT = 4096;
 // Bounded, case-sensitive URL regex subset: anchored HTTP(S), fixed-width
@@ -28,21 +27,22 @@ function parsePolicy(entities) {
   const seen = new Set(), rules = new Set(), regex = [];
   for (const entity of entities) {
     if (!entity || Array.isArray(entity) || typeof entity !== "object" ||
-        Object.keys(entity).length !== 3 || !strictString(entity.id) ||
-        !ENTITY_KINDS.has(entity.kind) || !Array.isArray(entity.groups) ||
-        !entity.groups.every(strictString)) throw new Error("Invalid entity");
-    const key = `${entity.kind}\0${entity.id}`;
+        Object.keys(entity).length !== 2 || !strictString(entity.name) ||
+        !ENTITY_KINDS.has(entity.kind)) throw new Error("Invalid entity");
+    const key = `${entity.kind}\0${entity.name}`;
     if (seen.has(key)) throw new Error("Duplicate entity");
     seen.add(key);
-    if (entity.kind === "Network" && entity.groups.includes(URL_REGEX_GROUP) && !entity.groups.includes("pluck")) {
+    // What an entry does is its kind, nothing else. A network entry is a Pluck
+    // rule; one written as a bounded URL pattern is a browser regex instead.
+    if (entity.kind !== "network" || LEGACY_IMPORT.test(entity.name)) continue;
+    if (entity.name.startsWith("^")) {
       // An unsupported regex must not discard the unrelated block list.
-      const pattern = entity.id;
-      if (regex.length < MAX_URL_REGEX && validUrlRegex(pattern)) regex.push(new RegExp(pattern, "u"));
+      if (regex.length < MAX_URL_REGEX && validUrlRegex(entity.name)) regex.push(new RegExp(entity.name, "u"));
+      continue;
     }
-    // "pluck" is a Worker group name, not a dependency on the desktop app.
-    if (entity.kind === "Network" && entity.groups.includes("pluck") && !LEGACY_IMPORT.test(entity.id)) {
-      rules.add(entity.id);
-    }
+    // A rule says `block`; anything else is neither a rule nor a pattern, and
+    // one entry the browser cannot use must not cost it the whole block list.
+    if (entity.name.startsWith("block ")) rules.add(entity.name);
   }
   if (rules.size > 512) throw new Error("Too many network rules");
   const hosts = [], urls = [];

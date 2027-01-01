@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 const js = await readFile(new URL('./background.js', import.meta.url), 'utf8');
-const entry = (id, group = 'url-regex') => ({id, kind:'Network', groups:[group]});
+const entry = name => ({name, kind:'network'});
 
 async function fixture(initial) {
   let rows = initial, request, refresh;
@@ -33,20 +33,20 @@ test('exact HTTPS root, no subdomains, path or query; ignores fragments', async 
   assert.equal(f.matches('https://github.com/'), false);
 });
 
-test('old rules unchanged; bounded wildcard and escaped URL punctuation accepted', async () => {
+test('host and path rules, plus bounded wildcard and escaped URL punctuation', async () => {
   const f = await fixture([
-    entry('block https://all.invalid/', 'pluck'),
-    entry('block https://prefix.invalid/search', 'pluck'),
+    entry('block https://all.invalid/'),
+    entry('block https://prefix.invalid/search'),
     entry(String.raw`^https?://regex\.invalid/.*/view\?mode=1$`),
     entry(String.raw`^http://insecure\.invalid/$`),
-    entry(String.raw`^https://different\.invalid/$`, 'not-url-regex'),
+    entry(String.raw`^https://different\.invalid/$`),
   ]);
   assert.equal(f.matches('https://sub.all.invalid/any'), true);
   assert.equal(f.matches('https://prefix.invalid/search-more'), true);
   assert.equal(f.matches('https://prefix.invalid/'), false);
   assert.equal(f.matches('http://regex.invalid/a/b/view?mode=1'), true);
   assert.equal(f.matches('https://regex.invalid/a/view?mode=2'), false);
-  assert.equal(f.matches('https://different.invalid/'), false);
+  assert.equal(f.matches('https://different.invalid/'), true);
   assert.equal(f.matches('http://insecure.invalid/'), true);
   assert.equal(f.matches('https://insecure.invalid/'), false);
 });

@@ -10,7 +10,7 @@ const env = {
   setTimeout: () => 1, clearTimeout() {}, setInterval(f) {refresh = f;},
   fetch: async () => {
     if (rejected) throw new Error('offline');
-    return new Response(JSON.stringify([{kind:'Network',groups:['pluck'],id:'block qa.example/denied'}]));
+    return new Response(JSON.stringify([{name:'block qa.example/denied',kind:'network'}]));
   },
   browser: {runtime: {getURL: () => 'moz-extension://fixture/'},
     webRequest: {onBeforeRequest: {addListener(f) {request = f;}}},
