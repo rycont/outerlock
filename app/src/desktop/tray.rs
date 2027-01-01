@@ -46,55 +46,95 @@ fn service_name() -> String {
 }
 
 /// 잠금이면 빨간 자물쇠, 열려 있으면 초록 자물쇠. ARGB32(네트워크 바이트 순서).
+///
+/// 트레이 아이콘은 22px로 그려지므로 그 크기에서 모양이 먼저 읽혀야 한다.
+/// 4배로 그린 뒤 평균을 내서 가장자리를 부드럽게 하고, 고리는 아이콘 폭의
+/// 절반이 넘게 잡는다. 열쇠 구멍은 22px에서 뭉개져서 실루엣만 남기고,
+/// 큰 pixmap(HiDPI)에서만 동그라미와 그 아래 홈으로 파낸다.
 fn pixmap(locked: bool, size: i32) -> (i32, i32, Vec<u8>) {
-    let (r, g, b) = if locked {
-        (0xE0, 0x3B, 0x3B)
+    /// 가장자리를 부드럽게 하려고 몇 배로 그리는지.
+    const SCALE: i32 = 4;
+    let (red, green, blue) = if locked {
+        (0xE0u8, 0x3Bu8, 0x3Bu8)
     } else {
-        (0x2E, 0xA0, 0x4F)
+        (0x2Eu8, 0xA0u8, 0x4Fu8)
     };
+    let big = size * SCALE;
+    let span = big as f32;
+    let mut mask = vec![0.0f32; (big * big) as usize];
+    let mut fill = |x: i32, y: i32, value: f32| {
+        if (0..big).contains(&x) && (0..big).contains(&y) {
+            mask[(y * big + x) as usize] = value;
+        }
+    };
+
+    // 몸통: 아래쪽에 놓인 둥근 사각형.
+    let (body_left, body_right) = (0.08 * span, 0.92 * span);
+    let (body_top, body_bottom) = (0.46 * span, 0.95 * span);
+    let corner = 0.13 * span;
+    for y in 0..big {
+        for x in 0..big {
+            let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+            let dx = (body_left + corner - x).max(0.0).max(x - (body_right - corner));
+            let dy = (body_top + corner - y).max(0.0).max(y - (body_bottom - corner));
+            if dx * dx + dy * dy <= corner * corner {
+                fill(x as i32, y as i32, 1.0);
+            }
+        }
+    }
+
+    // 고리: 몸통 위로 솟은 U자. 바깥 지름이 아이콘 폭의 0.64라 22px에서도 보인다.
+    let (centre_x, centre_y) = (0.5 * span, 0.40 * span);
+    let (outer, inner) = (0.32 * span, 0.20 * span);
+    for y in 0..big {
+        for x in 0..big {
+            let dx = x as f32 + 0.5 - centre_x;
+            let dy = y as f32 + 0.5 - centre_y;
+            let distance = dx * dx + dy * dy;
+            if (inner * inner..=outer * outer).contains(&distance) {
+                fill(x, y, 1.0);
+            }
+        }
+    }
+
+    // 열쇠 구멍: 동그라미와 그 아래로 난 홈을 몸통에서 파낸다. 22px에서는
+    // 지름 4px짜리 구멍이 뭉개져서 자물쇠로 안 읽히므로 큰 pixmap에만 넣는다.
+    if size >= 32 {
+        let (hole_x, hole_y) = (0.5 * span, 0.63 * span);
+        let hole = 0.105 * span;
+        let (slot_left, slot_right) = (0.461 * span, 0.539 * span);
+        let slot_bottom = 0.84 * span;
+        for y in 0..big {
+            for x in 0..big {
+                let dx = x as f32 + 0.5 - hole_x;
+                let dy = y as f32 + 0.5 - hole_y;
+                let in_circle = dx * dx + dy * dy <= hole * hole;
+                let in_slot = (slot_left..=slot_right).contains(&(x as f32 + 0.5))
+                    && (hole_y..=slot_bottom).contains(&(y as f32 + 0.5));
+                if in_circle || in_slot {
+                    fill(x, y, 0.0);
+                }
+            }
+        }
+    }
+
+    // 4배로 그린 값을 평균 내 한 픽셀씩 줄인다.
     let mut data = vec![0u8; (size * size * 4) as usize];
-    let mut put = |x: i32, y: i32, alpha: u8| {
-        if !(0..size).contains(&x) || !(0..size).contains(&y) {
-            return;
-        }
-        let at = ((y * size + x) * 4) as usize;
-        data[at] = alpha;
-        data[at + 1] = r;
-        data[at + 2] = g;
-        data[at + 3] = b;
-    };
-    let body = (size as f32 * 0.18) as i32..(size as f32 * 0.9) as i32;
-    let wide = (size as f32 * 0.18) as i32..(size as f32 * 0.82) as i32;
-    let ring_y = (size as f32 * 0.09) as i32..(size as f32 * 0.45) as i32;
-    let centre = (size as f32 - 1.0) / 2.0;
-    // 몸통: 아래쪽 2/3의 둥근 사각형.
-    for y in body.clone() {
-        for x in wide.clone() {
-            let corner = (y < body.start + 2 || y > body.end - 2)
-                && (x < wide.start + 2 || x > wide.end - 2);
-            if !corner {
-                put(x, y, 0xFF);
+    let area = (SCALE * SCALE) as f32;
+    for y in 0..size {
+        for x in 0..size {
+            let mut sum = 0.0;
+            for sy in 0..SCALE {
+                for sx in 0..SCALE {
+                    sum += mask[((y * SCALE + sy) * big + (x * SCALE + sx)) as usize];
+                }
             }
-        }
-    }
-    // 고리: 몸통 위로 솟은 반원 테두리.
-    for y in ring_y {
-        for x in wide.clone() {
-            let dx = x as f32 - centre;
-            let dy = y as f32 - (size as f32 * 0.42);
-            let distance = (dx * dx + dy * dy).sqrt();
-            let width = size as f32 * 0.07;
-            let radius = size as f32 * 0.25;
-            if (radius - width..radius + width).contains(&distance) && dy < 0.0 {
-                put(x, y, 0xFF);
-            }
-        }
-    }
-    // 열쇠 구멍.
-    let hole_x = (size as f32 * 0.42) as i32..(size as f32 * 0.58) as i32;
-    for y in (size as f32 * 0.55) as i32..(size as f32 * 0.78) as i32 {
-        for x in hole_x.clone() {
-            put(x, y, 0x00);
+            let alpha = (sum / area * 255.0).round() as u8;
+            let at = ((y * size + x) * 4) as usize;
+            data[at] = alpha;
+            data[at + 1] = red;
+            data[at + 2] = green;
+            data[at + 3] = blue;
         }
     }
     (size, size, data)
