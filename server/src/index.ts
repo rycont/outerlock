@@ -13,6 +13,7 @@ import {
     token,
 } from './oauth.ts'
 import {
+    appPage,
     authenticationOptions,
     authenticationVerify,
     logout,
@@ -77,17 +78,24 @@ export default {
         if (url.pathname === '/authorize') return authorize(request, env)
         if (url.pathname === '/token') return token(request, env)
         if (url.pathname.startsWith('/auth/passkeys')) {
-            if (url.pathname === '/auth/passkeys' && request.method === 'GET')
-                return new Response(page(), {
-                    headers: {
-                        'content-type': 'text/html; charset=utf-8',
-                        'cache-control': 'no-store',
-                        'x-content-type-options': 'nosniff',
-                        'referrer-policy': 'no-referrer',
-                        'content-security-policy':
-                            "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+            if (
+                (url.pathname === '/auth/passkeys/app' ||
+                    url.pathname === '/auth/passkeys') &&
+                request.method === 'GET'
+            )
+                return new Response(
+                    url.pathname === '/auth/passkeys/app' ? appPage() : page(),
+                    {
+                        headers: {
+                            'content-type': 'text/html; charset=utf-8',
+                            'cache-control': 'no-store',
+                            'x-content-type-options': 'nosniff',
+                            'referrer-policy': 'no-referrer',
+                            'content-security-policy':
+                                "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+                        },
                     },
-                })
+                )
             if (url.pathname === '/auth/passkeys/registration-tokens')
                 return (await isOwner(request, env)) ||
                     (env.ENROL_SECRET &&

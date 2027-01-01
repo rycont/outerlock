@@ -257,6 +257,56 @@ export async function logout(request: Request, env: Env) {
     })
 }
 
+/** The page the desktop opens: it asks this browser for the passkey and hands the
+ * answer back to the app through its own URL scheme. The request rides in the
+ * fragment, so it never reaches this server. */
+export const appPage = () => `<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>outerlock</title>
+<body>
+<p id="status" style="font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap">패스키를 확인하는 중</p>
+<script type="module">
+const status = document.querySelector('#status')
+const say = (text) => { status.textContent = text }
+const reason = (error) => {
+  if (!error) return '알 수 없는 오류'
+  return (error.name || 'Error') + ': ' + (error.message || String(error))
+}
+const fromBase64url = (value) => Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')), (c) => c.charCodeAt(0))
+const toBase64url = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')
+const run = async () => {
+  const request = new URLSearchParams(location.hash.slice(1)).get('request')
+  if (!request) return '앱에서 다시 시도해 주세요: 요청이 없습니다'
+  const decoded = JSON.parse(new TextDecoder().decode(fromBase64url(request)))
+  const flow = decoded.flow_id
+  if (typeof flow !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(flow)) return '앱에서 다시 시도해 주세요: 흐름 번호가 잘못됐습니다'
+  const publicKey = decoded.public_key
+  if (!publicKey || typeof publicKey !== 'object') return '앱에서 다시 시도해 주세요: 요청이 비어 있습니다'
+  publicKey.challenge = fromBase64url(publicKey.challenge)
+  for (const credential of publicKey.allowCredentials ?? []) credential.id = fromBase64url(credential.id)
+  const credential = await navigator.credentials.get({ publicKey })
+  if (!credential) return '패스키를 받지 못했습니다'
+  const assertion = {
+    id: credential.id,
+    rawId: toBase64url(credential.rawId),
+    type: credential.type,
+    response: {
+      clientDataJSON: toBase64url(credential.response.clientDataJSON),
+      authenticatorData: toBase64url(credential.response.authenticatorData),
+      signature: toBase64url(credential.response.signature),
+      userHandle: credential.response.userHandle ? toBase64url(credential.response.userHandle) : null,
+    },
+  }
+  const answer = toBase64url(new TextEncoder().encode(JSON.stringify({ flow_id: flow, assertion })))
+  say('앱으로 돌아가는 중')
+  location.replace('outerlock://auth#response=' + answer)
+  return '앱으로 돌아갔습니다. 창이 열리지 않으면 Outerlock 이 설치되어 있는지 확인해 주세요.'
+}
+try { say(await run()) } catch (error) { say('패스키 실패 / ' + reason(error)); console.error(error) }
+</script>
+`
+
 /** The page the phone opens to sign in. */
 export const page = () => `<!doctype html>
 <meta charset="utf-8">
