@@ -181,6 +181,11 @@ public final class OuterlockActivity extends NativeActivity {
      */
     void healthPermission() {
         if (HealthRecords.granted(this)) return;
+        // 한 번만 묻는다. 거절했거나 나중에 켜려면 헬스커넥트 앱에서 직접 한다.
+        android.content.SharedPreferences asked =
+                getSharedPreferences("outerlock_slint", MODE_PRIVATE);
+        if (asked.getBoolean("healthPermissionAsked", false)) return;
+        asked.edit().putBoolean("healthPermissionAsked", true).apply();
         runOnUiThread(() -> {
             Intent manage = new Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS");
             manage.putExtra(Intent.EXTRA_PACKAGE_NAME, getPackageName());

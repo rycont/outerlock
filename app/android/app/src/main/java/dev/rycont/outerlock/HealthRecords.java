@@ -70,7 +70,6 @@ final class HealthRecords {
         if (Build.VERSION.SDK_INT < 34) return UNAVAILABLE;
         HealthConnectManager manager = context.getSystemService(HealthConnectManager.class);
         if (manager == null) return UNAVAILABLE;
-        if (!granted(context)) return NO_PERMISSION;
 
         List<Record> records;
         try {
@@ -117,7 +116,11 @@ final class HealthRecords {
         return outcome[0];
     }
 
-    /** Whether this app may write meals and drinks right now. */
+    /**
+     * Whether the permission reads as granted. The write does not depend on this
+     * answer: it asks Health Connect and reads the error, because a permission
+     * that is granted somewhere else must not be mistaken for a missing one.
+     */
     static boolean granted(Context context) {
         return has(context, "android.permission.health.WRITE_NUTRITION");
     }
