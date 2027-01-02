@@ -197,6 +197,42 @@ impl Api {
     }
     /// What the device must enforce. The device reads it with its own secret, so
     /// this works with no session at all; an owner session is accepted too.
+    #[cfg(target_os = "android")]
+    /// 서버가 들고 있는 최근 30일 식단·음주 기록. 기기 시크릿이나 세션 토큰
+    /// 어느 쪽으로도 읽는다. 중복은 Health Connect가 id로 걸러내므로 앱은
+    /// 커서를 저장하지 않고 매번 같은 구간을 읽는다.
+    pub fn health_records(
+        &self,
+        bearer: Option<&AccessToken>,
+        device_secret: Option<&str>,
+    ) -> Result<Vec<crate::model::HealthRecord>, Error> {
+        let url = format!("{}/health-record", self.1);
+        let header = bearer.map(|token| Zeroizing::new(format!("Bearer {}", token.raw.as_str())));
+        let mut builder = self
+            .0
+            .get(&url)
+            .header("accept", "application/json")
+            .header("cache-control", "no-cache");
+        if let Some(h) = &header {
+            builder = builder.header("authorization", h.as_str());
+        }
+        if let Some(secret) = device_secret {
+            builder = builder.header("x-outerlock-device", secret);
+        }
+        let mut response = builder.call().map_err(|_| Error::Network)?;
+        let status = response.status().as_u16();
+        let raw = response
+            .body_mut()
+            .with_config()
+            .limit(262_144)
+            .read_to_string()
+            .map_err(|_| Error::Malformed)?;
+        if status != 200 {
+            return Err(Error::Http(status));
+        }
+        serde_json::from_str(&raw).map_err(|_| Error::Malformed)
+    }
+
     pub fn lock_state(
         &self,
         bearer: Option<&AccessToken>,

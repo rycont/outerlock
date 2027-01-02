@@ -114,6 +114,10 @@ struct Controller {
     chosen: std::collections::BTreeSet<String>,
     /// Which check refused the last login attempt, so the screen can name it.
     login_problem: Option<String>,
+    /// 이번 실행에서 Health Connect에 이미 넘긴 기록 id. 서버가 준 구간을
+    /// 매번 다시 읽으므로, 같은 기록을 두 번 넘기지 않도록 여기서 거른다.
+    #[cfg(target_os = "android")]
+    health_written: std::collections::BTreeSet<String>,
     /// 서버 카탈로그의 CLI 이름들. 재잠금 정리의 대상 목록이다.
     #[cfg(not(target_os = "android"))]
     cli_targets: Vec<String>,
@@ -148,6 +152,8 @@ fn run_with_api(
             catalog_packages: std::collections::BTreeSet::new(),
             chosen: std::collections::BTreeSet::new(),
             login_problem: None,
+            #[cfg(target_os = "android")]
+            health_written: std::collections::BTreeSet::new(),
             #[cfg(not(target_os = "android"))]
             cli_targets: Vec::new(),
         };
@@ -683,6 +689,8 @@ impl Controller {
             }
             self.view.shizuku_problem.clear();
             self.view.shizuku_connected = self.platform.shizuku_connected();
+            #[cfg(target_os = "android")]
+            self.write_health(&state);
         }
         if !self.platform.is_phone() {
             // 게시 실패는 해제가 아니다. 이전 스냅샷을 그대로 두고 상태만 알린다.
@@ -705,6 +713,47 @@ impl Controller {
         // just returned. A timer never produces one.
         if std::mem::take(&mut self.push_pending) {
             self.platform.notify(state.locked);
+        }
+    }
+    /// 식단·음주 기록을 Health Connect로 넘긴다. 폰에서만 하는 일이고,
+    /// 앱은 기록을 만들지 않는다: 서버가 준 것을 그대로 전달할 뿐이다.
+    #[cfg(target_os = "android")]
+    fn write_health(&mut self, _: &crate::model::LockState) {
+        let records = match self
+            .api
+            .health_records(self.token.as_ref(), self.platform.device_secret().as_deref())
+        {
+            Ok(records) => records,
+            Err(_) => return,
+        };
+        let fresh: Vec<_> = records
+            .into_iter()
+            .filter(|record| !self.health_written.contains(&record.id))
+            .collect();
+        if fresh.is_empty() {
+            return;
+        }
+        match self.platform.write_health_records(&fresh) {
+            Ok(()) => {
+                for record in &fresh {
+                    self.health_written.insert(record.id.clone());
+                }
+                // 무한히 들고 있지 않는다. 서버가 주는 구간이 30일이라 이보다
+                // 오래된 id를 다시 볼 일은 없다.
+                while self.health_written.len() > 2048 {
+                    let oldest = self.health_written.iter().next().cloned();
+                    match oldest {
+                        Some(id) => {
+                            self.health_written.remove(&id);
+                        }
+                        None => break,
+                    }
+                }
+                crate::alog!("health: {}개를 Health Connect로 넘겼다", fresh.len());
+            }
+            // 셸이 아직 이 기능을 모르는 런타임이면 호출이 실패한다. 그건
+            // 화면에 띄울 일이 아니라 기록이 안 넘어간 이유를 로그에 남기는 일이다.
+            Err(reason) => crate::alog!("health: 넘기지 못했다: {reason}"),
         }
     }
     fn read_home(&mut self) {

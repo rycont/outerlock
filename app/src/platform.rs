@@ -89,6 +89,12 @@ pub trait Platform: Send + Sync + 'static {
     ) -> Result<Option<&'static str>, String> {
         Err(UNAVAILABLE.to_string())
     }
+    #[cfg(target_os = "android")]
+    /// 식단·음주 기록을 Health Connect에 쓰라고 셸에 넘긴다. 셸이 없거나
+    /// 권한이 없으면 아무것도 쓰지 않고 이유를 돌려준다.
+    fn write_health_records(&self, _: &[crate::model::HealthRecord]) -> Result<(), String> {
+        Ok(())
+    }
     fn register_home(&self, _: &str) -> Result<(), Error> {
         Err(Error::Store)
     }

@@ -131,6 +131,31 @@ impl OpenPolicy {
     }
 }
 
+/// 서버가 들고 있는 식단·음주 기록 하나. 앱은 이걸 읽어 그대로 셸에 넘기고,
+/// Health Connect는 `id`로 중복을 걸러낸다.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+// 폰에서만 쓰지만, 서버 응답 모양은 데스크톱 테스트에서 검증한다.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub struct HealthRecord {
+    pub id: String,
+    /// `nutrition` 또는 `alcohol`.
+    pub kind: String,
+    /// 시작 시각(epoch ms).
+    pub at: i64,
+    /// 끝 시각. 식단은 구간이라 있고 음주는 없다.
+    pub until: Option<i64>,
+    pub label: String,
+    /// 식단만: breakfast | lunch | dinner | snack.
+    pub meal: Option<String>,
+    pub kcal: Option<f64>,
+    #[serde(rename = "sugarGrams")]
+    pub sugar_grams: Option<f64>,
+    #[serde(rename = "alcoholGrams")]
+    pub alcohol_grams: Option<f64>,
+    pub drinks: Option<f64>,
+    pub note: Option<String>,
+}
+
 pub struct LockState {
     pub locked: bool,
     pub packages: BTreeSet<String>,
@@ -447,5 +472,35 @@ mod tests {
         assert_eq!(duration_minutes("+1"), None);
         assert_eq!(duration_minutes("525601"), None);
         assert_eq!(balance_text(-3661), "−1:01:01");
+    }
+}
+
+#[cfg(test)]
+mod health_tests {
+    use super::HealthRecord;
+
+    #[test]
+    fn a_server_record_decodes_with_its_health_connect_fields() {
+        let raw = r#"[
+            {"id":"meal-1","kind":"nutrition","at":1700000000000,
+             "until":1700001800000,"label":"김치찌개","meal":"lunch",
+             "kcal":600,"sugarGrams":8.5,"alcoholGrams":null,
+             "drinks":null,"note":null},
+            {"id":"drink-1","kind":"alcohol","at":1700003600000,
+             "until":null,"label":"소주 두 잔","meal":null,
+             "kcal":null,"sugarGrams":null,"alcoholGrams":16,
+             "drinks":2,"note":"회식"}
+        ]"#;
+        let records: Vec<HealthRecord> = serde_json::from_str(raw).unwrap();
+        assert_eq!(records[0].meal.as_deref(), Some("lunch"));
+        assert_eq!(records[0].sugar_grams, Some(8.5));
+        assert_eq!(records[0].until, Some(1700001800000));
+        assert_eq!(records[1].alcohol_grams, Some(16.0));
+        assert_eq!(records[1].drinks, Some(2.0));
+        assert_eq!(records[1].until, None);
+        // 셸로 넘길 때도 같은 이름으로 나가야 한다.
+        let json = serde_json::to_string(&records[1]).unwrap();
+        assert!(json.contains("\"alcoholGrams\":16"), "{json}");
+        assert!(json.contains("\"sugarGrams\":null"), "{json}");
     }
 }

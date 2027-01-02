@@ -226,6 +226,30 @@ impl Platform for Phone {
         let store = self.apply_phone_policy(&state.packages, open)?;
         store.map_or(Ok(()), |reason| Err(reason.to_string()))
     }
+    fn write_health_records(&self, records: &[crate::model::HealthRecord]) -> Result<(), String> {
+        // 기록은 앱이 만들지 않는다. 서버가 준 것을 그대로 넘기고, 중복은
+        // Health Connect가 레코드 id로 걸러낸다.
+        let json = serde_json::to_string(records)
+            .map_err(|_| "기록을 직렬화하지 못했다".to_string())?;
+        let code = self
+            .call(|env, o| {
+                let value = env.new_string(&json)?;
+                env.call_method(
+                    o,
+                    "writeHealthRecords",
+                    "(Ljava/lang/String;)I",
+                    &[JValue::Object(&value)],
+                )?
+                .i()
+            })
+            .map_err(|_| "Health Connect 호출이 실패했다".to_string())?;
+        match code {
+            0 => Ok(()),
+            1 => Err("Health Connect 권한이 없다".to_string()),
+            2 => Err("이 기기에서 Health Connect를 쓸 수 없다".to_string()),
+            _ => Err("Health Connect 쓰기가 실패했다".to_string()),
+        }
+    }
     fn register_home(&self, id: &str) -> Result<(), Error> {
         self.put("registerHome", id)
     }
