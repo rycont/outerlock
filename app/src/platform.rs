@@ -318,27 +318,15 @@ pub mod desktop {
             });
         }
         fn notify(&self, locked: bool) {
-            let Some(notify_send) = tool("notify-send") else {
-                return;
-            };
-            if let Ok(mut child) = Command::new(notify_send)
-                .args([
-                    "Outerlock",
-                    if locked {
-                        "잠겼어요."
-                    } else {
-                        "잠금이 풀렸어요."
-                    },
-                ])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-            {
-                thread::spawn(move || {
-                    let _ = child.wait();
-                });
-            }
+            // 알림은 포털로 보낸다. Flatpak 안에는 notify-send가 없다.
+            crate::desktop::portal::notify(
+                "Outerlock",
+                if locked {
+                    "잠겼어요."
+                } else {
+                    "잠금이 풀렸어요."
+                },
+            );
         }
     }
 }
