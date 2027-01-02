@@ -150,6 +150,24 @@ fn sha256(bytes: &[u8]) -> String {
 
 /// 파일 선택기를 열어 호스트 설정 파일을 골라 받고 판정한다. 고른 id는 `on_id`로
 /// 넘겨 다음 실행에서 피커 없이 재확인할 수 있게 한다.
+/// 세션 버스에 붙어 문서 프록시를 만든다. 진단용 실행 파일이 쓴다.
+pub fn documents_proxy(connection: &Connection) -> Result<Proxy<'static>, String> {
+    let owner = name_owner(connection, DOCUMENTS)?;
+    async_io::block_on(Proxy::new(connection, owner, DOCUMENTS_PATH, DOCUMENTS))
+        .map_err(|error| error.to_string())
+}
+
+/// 마운트 경로를 그대로 받아 문서 하나를 확인한다(진단용).
+pub fn inspect_mount(mount: &str, id: &str) -> Verdict {
+    let Ok(connection) = async_io::block_on(Connection::session()) else {
+        return Verdict::Unverified;
+    };
+    let Ok(documents) = documents_proxy(&connection) else {
+        return Verdict::Unverified;
+    };
+    inspect(&documents, mount, id)
+}
+
 pub fn readback(on_id: &dyn Fn(&str)) -> Verdict {
     match readback_inner(on_id) {
         // 파일을 읽으려 한 시도가 결과 없이 끝나면 "읽지 못했다"로 남긴다.
@@ -224,21 +242,19 @@ fn readback_inner(on_id: &dyn Fn(&str)) -> Result<Verdict, String> {
         futures_lite::future::or(
             async {
                 use futures_lite::StreamExt;
-                while let Some(message) = stream.next().await {
-                    let message = message.ok()?;
-                    let body = message.body();
-                    let (code, results): (u32, HashMap<String, OwnedVariant>) =
-                        body.deserialize().ok()?;
-                    if code != 0 {
-                        return Some(None);
-                    }
-                    let uris: Vec<String> = results
-                        .get("uris")
-                        .and_then(|value| value.try_clone().ok())
-                        .and_then(|value| Vec::<String>::try_from(value).ok())?;
-                    return Some(uris.into_iter().next());
+                // 규칙이 이 요청 경로 하나로 좁혀져 있어 첫 메시지가 그 응답이다.
+                let message = stream.next().await?.ok()?;
+                let body = message.body();
+                let (code, results): (u32, HashMap<String, OwnedVariant>) =
+                    body.deserialize().ok()?;
+                if code != 0 {
+                    return Some(None);
                 }
-                None
+                let uris: Vec<String> = results
+                    .get("uris")
+                    .and_then(|value| value.try_clone().ok())
+                    .and_then(|value| Vec::<String>::try_from(value).ok())?;
+                Some(uris.into_iter().next())
             },
             async {
                 deadline.await;
@@ -284,7 +300,9 @@ pub fn recheck(id: &str) -> Verdict {
     inspect(&documents, &mount, id)
 }
 
-fn inspect(documents: &Proxy<'_>, mount: &str, id: &str) -> Verdict {
+/// 포털이 건네준 문서를 실제로 확인한다. `readback`이 마운트 검사를 통과한 뒤 부르는
+/// 단계이며, 진단용 실행 파일도 같은 함수를 부른다.
+pub fn inspect(documents: &Proxy<'_>, mount: &str, id: &str) -> Verdict {
     // 그 문서가 정말 호스트의 /etc/ld.so.preload인지 먼저 대조한다.
     let Ok(path) = host_path(documents, id) else {
         return Verdict::Unverified;
@@ -330,9 +348,14 @@ fn mount_point(documents: &Proxy<'_>) -> Result<String, String> {
 
 /// 문서 포털이 붙인 fuse 마운트인지. 다른 파일시스템의 같은 이름은 받지 않는다.
 fn is_portal_mount(mount: &str) -> bool {
-    let Ok(mounts) = std::fs::read_to_string("/proc/self/mounts") else {
-        return false;
-    };
+    match std::fs::read_to_string("/proc/self/mounts") {
+        Ok(mounts) => mount_is_portal(&mounts, mount),
+        Err(_) => false,
+    }
+}
+
+/// `/proc/self/mounts` 내용에서 그 경로가 `fuse.portal`인지 본다.
+fn mount_is_portal(mounts: &str, mount: &str) -> bool {
     mounts.lines().any(|line| {
         let mut parts = line.split_whitespace();
         let (_source, target, fstype) = (parts.next(), parts.next(), parts.next());
@@ -414,8 +437,13 @@ mod tests {
 
     #[test]
     fn a_mount_that_is_not_the_portal_is_not_accepted() {
+        let mounts = "portal /run/user/1000/doc fuse.portal rw,nosuid 0 0\n\
+                      tmpfs /run/user/1000 tmpfs rw 0 0\n";
+        assert!(mount_is_portal(mounts, "/run/user/1000/doc"));
+        assert!(!mount_is_portal(mounts, "/run/user/1000"));
+        assert!(!mount_is_portal(mounts, "/run/user/1000/doc2"));
+        assert!(!mount_is_portal(mounts, ""));
         // 이 컨테이너에는 문서 포털 마운트가 없다.
         assert!(!is_portal_mount("/run/user/0/doc"));
-        assert!(!is_portal_mount(""));
     }
 }

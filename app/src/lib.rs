@@ -7,7 +7,9 @@ mod lock_plan;
 mod api;
 mod controller;
 #[cfg(not(target_os = "android"))]
-mod desktop;
+/// 데스크톱 전용 코드. 예제와 테스트가 포털 경로를 직접 돌려 볼 수 있게 공개한다.
+#[cfg(not(target_os = "android"))]
+pub mod desktop;
 mod model;
 mod passkey;
 mod platform;
