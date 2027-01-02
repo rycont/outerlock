@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           bash linux/flatpak/build-host-hook.sh "$PWD/out/host-hook" "$GITHUB_SHA"
-          cc -O2 -Wall -Wextra -Werror -o /tmp/outerlock-privilege-fixture linux/host-hook/test/flatpak-privilege-fixture.c
+          cc -O2 -Wall -Wextra -Werror -o /tmp/outerlock-privilege-fixture linux/host-hook/test/flatpak-privilege-fixture.c linux/host-hook/outerlockreap.c
           /tmp/outerlock-privilege-fixture
           python3 linux/host-hook/test/flatpak-network-policy.py out/host-hook/outerlockexec.so
       - name: Set up desktop test and AppStream tools

@@ -691,12 +691,15 @@ impl Controller {
             }
             // 대상 목록은 카탈로그에서 온다. 앱은 프로세스를 보지 않고, 호스트 훅이
             // 이 목록에 있는 이름의 프로세스에만 스스로 타이머를 건다.
-            if let Some(token) = self.token.as_ref()
-                && let Ok(names) = self.api.cli_catalog(token)
+            #[cfg(not(target_os = "android"))]
             {
-                self.cli_targets = names;
+                if let Some(token) = self.token.as_ref()
+                    && let Ok(names) = self.api.cli_catalog(token)
+                {
+                    self.cli_targets = names;
+                }
+                crate::desktop::reap::observe(state.locked, &state.cli, &self.cli_targets);
             }
-            crate::desktop::reap::observe(state.locked, &state.cli, &self.cli_targets);
         }
         // The notification answers the push, and it carries the state the server
         // just returned. A timer never produces one.
