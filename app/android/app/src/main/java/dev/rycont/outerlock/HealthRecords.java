@@ -5,6 +5,7 @@ import android.content.pm.PackageManager;
 import android.health.connect.HealthConnectException;
 import android.health.connect.HealthConnectManager;
 import android.health.connect.InsertRecordsResponse;
+import android.health.connect.datatypes.MealType;
 import android.health.connect.datatypes.Metadata;
 import android.health.connect.datatypes.NutritionRecord;
 import android.health.connect.datatypes.Record;
@@ -196,15 +197,15 @@ final class HealthRecords {
     private static int mealType(String meal) {
         switch (meal) {
             case "breakfast":
-                return NutritionRecord.MEAL_TYPE_BREAKFAST;
+                return MealType.MEAL_TYPE_BREAKFAST;
             case "lunch":
-                return NutritionRecord.MEAL_TYPE_LUNCH;
+                return MealType.MEAL_TYPE_LUNCH;
             case "dinner":
-                return NutritionRecord.MEAL_TYPE_DINNER;
+                return MealType.MEAL_TYPE_DINNER;
             case "snack":
-                return NutritionRecord.MEAL_TYPE_SNACK;
+                return MealType.MEAL_TYPE_SNACK;
             default:
-                return NutritionRecord.MEAL_TYPE_UNKNOWN;
+                return MealType.MEAL_TYPE_UNKNOWN;
         }
     }
 
