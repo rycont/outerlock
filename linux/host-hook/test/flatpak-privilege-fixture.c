@@ -22,7 +22,6 @@ static unsigned long sim_getauxval(unsigned long key) {
 #define getegid sim_egid
 #define getauxval sim_getauxval
 #include "../outerlockexec.c"
-#include "../outerlockreap.c"
 
 int main(void) {
     assert(!allow_user_policy());
