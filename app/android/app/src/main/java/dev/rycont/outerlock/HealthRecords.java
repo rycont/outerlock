@@ -5,7 +5,6 @@ import android.content.pm.PackageManager;
 import android.health.connect.HealthConnectException;
 import android.health.connect.HealthConnectManager;
 import android.health.connect.InsertRecordsResponse;
-import android.health.connect.datatypes.AlcoholConsumptionRecord;
 import android.health.connect.datatypes.Metadata;
 import android.health.connect.datatypes.NutritionRecord;
 import android.health.connect.datatypes.Record;
@@ -41,6 +40,8 @@ import java.util.concurrent.TimeUnit;
  */
 final class HealthRecords {
     private static final String TAG = "OuterlockHealth";
+    /** The drink record type. Reached by name because no SDK platform has it yet. */
+    private static final String DRINK = "android.health.connect.datatypes.AlcoholConsumptionRecord";
 
     /** Everything the caller asked for was written. */
     static final int WROTE = 0;
@@ -157,23 +158,33 @@ final class HealthRecords {
     }
 
     private static Record drink(JSONObject row) throws Exception {
-        // A drink is only writable where the platform has the record type. On an
-        // older platform the row stays on the server and nothing is written.
+        // The drink record type arrived in API 37, and there is no SDK platform to
+        // compile against for it yet, so the builder is reached by name. On a
+        // platform without it the row stays on the server and nothing is written.
         if (Build.VERSION.SDK_INT < 37) return null;
         Instant start = Instant.ofEpochMilli(row.getLong("at"));
         Instant end = row.isNull("until") ? start : Instant.ofEpochMilli(row.getLong("until"));
-        AlcoholConsumptionRecord.Builder builder =
-                new AlcoholConsumptionRecord.Builder(
-                        metadata(row), start, end, beverageType(row.optString("beverage", "")));
+        Class<?> builderClass = Class.forName(DRINK + "$Builder");
+        Object builder =
+                builderClass
+                        .getConstructor(Metadata.class, Instant.class, Instant.class, int.class)
+                        .newInstance(
+                                metadata(row),
+                                start,
+                                end,
+                                beverageType(builderClass, row.optString("beverage", "")));
         if (!row.isNull("alcoholGrams")) {
             // Health Connect stores how much was drunk, not the ethanol mass, so
             // the pure alcohol is written as its own volume.
-            double millilitres = row.getDouble("alcoholGrams") / ETHANOL_DENSITY;
-            builder.setServingVolume(Volume.fromLiters(millilitres / 1000));
+            double litres = row.getDouble("alcoholGrams") / ETHANOL_DENSITY / 1000;
+            Class<?> volume = Class.forName("android.health.connect.datatypes.units.Volume");
+            Object amount = volume.getMethod("fromLiters", double.class).invoke(null, litres);
+            builderClass.getMethod("setServingVolume", volume).invoke(builder, amount);
         }
         String label = row.optString("label", "");
-        if (!label.isEmpty()) builder.setNotes(label);
-        return builder.build();
+        if (!label.isEmpty())
+            builderClass.getMethod("setNotes", CharSequence.class).invoke(builder, label);
+        return (Record) builderClass.getMethod("build").invoke(builder);
     }
 
     private static Metadata metadata(JSONObject row) throws Exception {
@@ -197,30 +208,17 @@ final class HealthRecords {
         }
     }
 
-    private static int beverageType(String beverage) {
-        switch (beverage) {
-            case "beer":
-                return AlcoholConsumptionRecord.BEVERAGE_TYPE_BEER;
-            case "soju":
-                return AlcoholConsumptionRecord.BEVERAGE_TYPE_SOJU;
-            case "sake":
-                return AlcoholConsumptionRecord.BEVERAGE_TYPE_SAKE;
-            case "wine":
-                return AlcoholConsumptionRecord.BEVERAGE_TYPE_WINE;
-            case "whiskey":
-                return AlcoholConsumptionRecord.BEVERAGE_TYPE_WHISKEY;
-            case "vodka":
-                return AlcoholConsumptionRecord.BEVERAGE_TYPE_VODKA;
-            case "gin":
-                return AlcoholConsumptionRecord.BEVERAGE_TYPE_GIN;
-            case "rum":
-                return AlcoholConsumptionRecord.BEVERAGE_TYPE_RUM;
-            case "tequila":
-                return AlcoholConsumptionRecord.BEVERAGE_TYPE_TEQUILA;
-            case "cocktail":
-                return AlcoholConsumptionRecord.BEVERAGE_TYPE_COCKTAIL;
-            default:
-                return AlcoholConsumptionRecord.BEVERAGE_TYPE_OTHER;
+    /** The drink kind, as the platform names it. An unknown word is "other". */
+    private static int beverageType(Class<?> builderClass, String beverage) {
+        String name = "BEVERAGE_TYPE_" + beverage.toUpperCase(java.util.Locale.ROOT);
+        try {
+            return builderClass.getField(name).getInt(null);
+        } catch (ReflectiveOperationException unknown) {
+            try {
+                return builderClass.getField("BEVERAGE_TYPE_OTHER").getInt(null);
+            } catch (ReflectiveOperationException missing) {
+                return 0;
+            }
         }
     }
 }
