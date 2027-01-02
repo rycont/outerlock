@@ -16,12 +16,14 @@ describe('the endpoint set', () => {
                 'GET /balance',
                 'GET /catalog',
                 'GET /feature-state',
+                'GET /health-record',
                 'GET /locked',
                 'GET /unlock',
                 'POST /balance',
                 'POST /device',
                 'POST /unlock',
                 'PUT /feature-state',
+                'PUT /health-record',
             ])
     })
 

@@ -63,6 +63,33 @@ export const featureState = sqliteTable('feature_state', {
     updatedAt: integer('updated_at').notNull(),
 })
 
+/**
+ * What he ate or drank. The assistant writes a row when he says it, and the
+ * phone reads the rows it has not written to Health Connect yet. Nothing here
+ * is derived: one row is one thing he reported.
+ */
+export const healthRecords = sqliteTable('health_records', {
+    /** Supplied by the caller so a retried write lands once. */
+    id: text('id').primaryKey(),
+    /** nutrition | alcohol */
+    kind: text('kind').notNull(),
+    /** When it started, epoch ms. */
+    at: integer('at').notNull(),
+    /** When it ended, epoch ms. Nutrition is an interval; alcohol is a point. */
+    until: integer('until'),
+    /** The dish or the drink, in his words. */
+    label: text('label').notNull(),
+    /** Nutrition only: breakfast | lunch | dinner | snack. */
+    meal: text('meal'),
+    kcal: real('kcal'),
+    sugarGrams: real('sugar_grams'),
+    /** Alcohol only. */
+    alcoholGrams: real('alcohol_grams'),
+    drinks: real('drinks'),
+    note: text('note'),
+    createdAt: integer('created_at').notNull(),
+})
+
 /** Passkeys live here, copied once from the old Relay storage. */
 export const passkeyCredentials = sqliteTable('passkey_credentials', {
     id: text('id').primaryKey(),
