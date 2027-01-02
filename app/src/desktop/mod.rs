@@ -2,4 +2,5 @@
 pub mod auth;
 pub mod network;
 pub mod portal;
+pub mod reap;
 pub mod tray;

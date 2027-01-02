@@ -24,8 +24,17 @@ pub fn notify(title: &str, body: &str) {
             if send(&title, &body) {
                 return;
             }
-            fallback(&title, &body);
+            let _ = fallback(&title, &body);
         });
+}
+
+/// 알림을 보내고 결과를 기다린다. 알림이 실제로 전달된 뒤에만 시작해야 하는
+/// 흐름(재잠금 정리 타이머)이 쓴다.
+pub fn notify_blocking(title: &str, body: &str) -> bool {
+    if send(title, body) {
+        return true;
+    }
+    fallback(title, body)
 }
 
 /// 포털로 보낸다. 포털이 없거나 거절하면 false.
@@ -48,22 +57,24 @@ fn send(title: &str, body: &str) -> bool {
 }
 
 /// 샌드박스 밖에서만 쓰는 길. 실행 파일이 없으면 조용히 넘어간다.
-fn fallback(title: &str, body: &str) {
+/// 띄웠으면 true(전달까지 기다리지는 않는다).
+fn fallback(title: &str, body: &str) -> bool {
     let Some(path) = std::env::var_os("PATH") else {
         log("no PATH and no portal");
-        return;
+        return false;
     };
     let Some(notify_send) = std::env::split_paths(&path)
         .map(|directory| directory.join("notify-send"))
         .find(|candidate| candidate.is_file())
     else {
         log("portal and notify-send both unavailable");
-        return;
+        return false;
     };
-    let _ = std::process::Command::new(notify_send)
+    std::process::Command::new(notify_send)
         .args([title, body])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .spawn();
+        .spawn()
+        .is_ok()
 }

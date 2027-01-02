@@ -11,7 +11,7 @@ source_sha=${2:?full reviewed source SHA required}
 mkdir -p "$target"
 cc -O2 -Wall -Wextra -Werror -march=x86-64 -mtune=generic -fPIC -shared \
   -Wl,-z,defs,-z,relro,-z,now,-z,noexecstack \
-  -o "$target/outerlockexec.so" "$repo/linux/host-hook/outerlockexec.c" "$repo/linux/host-hook/outerlocknet-bundled.c" -ldl
+  -o "$target/outerlockexec.so" "$repo/linux/host-hook/outerlockexec.c" "$repo/linux/host-hook/outerlockreap.c" "$repo/linux/host-hook/outerlocknet-bundled.c" -ldl
 python3 - "$target" "$source_sha" <<'PY'
 from hashlib import sha256
 import json
