@@ -342,6 +342,9 @@ fn android_main(app: slint::android::AndroidApp) {
     }
     let _ = phone.call(|env, o| {
         env.call_method(o, "requestNotifications", "()V", &[])?;
+        // 식단·음주 기록은 Health Connect 권한이 있어야 넘어간다. 첫 실행에서
+        // 한 번 물어보고, 그 뒤로는 헬스커넥트 화면에서 관리한다.
+        env.call_method(o, "requestHealthPermissions", "()V", &[])?;
         Ok(())
     });
     let _ = crate::window(Arc::new(phone));

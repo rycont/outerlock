@@ -83,6 +83,8 @@ export const healthRecords = sqliteTable('health_records', {
     meal: text('meal'),
     kcal: real('kcal'),
     sugarGrams: real('sugar_grams'),
+    /** Alcohol only: which drink it was, as Health Connect names it. */
+    beverage: text('beverage'),
     /** Alcohol only. */
     alcoholGrams: real('alcohol_grams'),
     drinks: real('drinks'),

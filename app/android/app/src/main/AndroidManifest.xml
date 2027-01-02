@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- 식단과 음주를 Health Connect에 남긴다. 알코올은 API 37부터다. -->
+    <uses-permission android:name="android.permission.health.WRITE_NUTRITION"/>
+    <uses-permission android:name="android.permission.health.WRITE_ALCOHOL_CONSUMPTION"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application android:label="Outerlock" android:allowBackup="false" android:usesCleartextTraffic="${outerlockCleartext}">
@@ -30,6 +33,22 @@
         </activity-alias>
         <!-- First launch and recovery only: the shell starts it when no signed
              runtime can run. It is not the launcher. -->
+        <!-- Health Connect opens this when the user asks why we want the data. -->
+        <activity android:name="dev.rycont.outerlock.HealthRationaleActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"/>
+            </intent-filter>
+        </activity>
+        <!-- Android 14 and later reach the same screen through this alias. -->
+        <activity-alias android:name="dev.rycont.outerlock.ViewHealthPermissionsUsage"
+            android:exported="true"
+            android:targetActivity="dev.rycont.outerlock.HealthRationaleActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE"/>
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS"/>
+            </intent-filter>
+        </activity-alias>
         <activity android:name="dev.rycont.outerlock.RuntimeLauncherActivity" android:exported="false"/>
         <activity android:name="dev.rycont.outerlock.ShellInstallStatusActivity" android:exported="false"/>
         <receiver android:name="dev.rycont.outerlock.HomeReceiver" android:exported="false"/>
@@ -55,4 +74,8 @@
             android:exported="false"
             tools:ignore="Instantiatable"/>
     </application>
+    <!-- Health Connect is an app on older platforms and part of the system on newer ones. -->
+    <queries>
+        <package android:name="com.google.android.apps.healthdata"/>
+    </queries>
 </manifest>

@@ -174,6 +174,24 @@ public final class OuterlockActivity extends NativeActivity {
         }
     }
 
+    /**
+     * Health Connect's own screen for this app, where the meals and drinks
+     * permissions are granted. Health Connect draws it, so the app asks once and
+     * the answer lives there.
+     */
+    void healthPermission() {
+        if (HealthRecords.granted(this)) return;
+        runOnUiThread(() -> {
+            Intent manage = new Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS");
+            manage.putExtra(Intent.EXTRA_PACKAGE_NAME, getPackageName());
+            try {
+                startActivity(manage);
+            } catch (RuntimeException missing) {
+                Log.e("OuterlockHealth", "no Health Connect screen: " + missing.getClass().getName());
+            }
+        });
+    }
+
     void locationPermission() {
         runOnUiThread(() -> {
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {

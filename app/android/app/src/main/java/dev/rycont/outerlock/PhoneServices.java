@@ -66,6 +66,16 @@ public final class PhoneServices {
     public String runtimeVersion() { return RuntimeBootstrap.versionLabel(); }
     public boolean requestPasskey(String flowId, String options) { return activity != null && activity.requestPasskey(flowId, options); }
     public void requestNotifications() { if (activity != null) activity.notificationPermission(); }
+    public void requestHealthPermissions() { if (activity != null) activity.healthPermission(); }
+
+    /** 서버가 준 기록을 Health Connect로 넘긴다. 결과는 int 코드다. */
+    public int writeHealthRecords(String json) { return HealthRecords.write(context, json); }
+
+    /** 이 앱이 지금 식단·음주를 쓸 수 있는지. 화면 문구를 정할 때 쓴다. */
+    public String healthPermissionState() {
+        if (!HealthRecords.granted(context)) return "none";
+        return HealthRecords.alcoholGranted(context) ? "all" : "nutrition";
+    }
 
     private static SecretKey key() throws Exception {
         KeyStore store=KeyStore.getInstance("AndroidKeyStore"); store.load(null);

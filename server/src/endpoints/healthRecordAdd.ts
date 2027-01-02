@@ -73,6 +73,15 @@ export const healthRecordAdd = base
                     valibot.description('Nutrition only: sugar in grams.'),
                 ),
             ),
+            beverage: maybe(
+                valibot.pipe(
+                    valibot.string(),
+                    valibot.maxLength(32),
+                    valibot.description(
+                        'Alcohol only: beer, soju, sake, wine, whiskey, vodka, gin, rum, tequila, cocktail. Anything else is stored as other.',
+                    ),
+                ),
+            ),
             alcoholGrams: maybe(
                 valibot.pipe(
                     valibot.number(),
@@ -129,6 +138,7 @@ export const healthRecordAdd = base
                 meal: input.meal ?? null,
                 kcal: input.kcal ?? null,
                 sugarGrams: input.sugarGrams ?? null,
+                beverage: input.beverage ?? null,
                 alcoholGrams: input.alcoholGrams ?? null,
                 drinks: input.drinks ?? null,
                 note: input.note ?? null,

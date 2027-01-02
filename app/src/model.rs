@@ -150,6 +150,8 @@ pub struct HealthRecord {
     pub kcal: Option<f64>,
     #[serde(rename = "sugarGrams")]
     pub sugar_grams: Option<f64>,
+    /// 음주만: 어떤 술인지. Health Connect가 음료 종류를 요구한다.
+    pub beverage: Option<String>,
     #[serde(rename = "alcoholGrams")]
     pub alcohol_grams: Option<f64>,
     pub drinks: Option<f64>,
@@ -488,7 +490,7 @@ mod health_tests {
              "drinks":null,"note":null},
             {"id":"drink-1","kind":"alcohol","at":1700003600000,
              "until":null,"label":"소주 두 잔","meal":null,
-             "kcal":null,"sugarGrams":null,"alcoholGrams":16,
+             "kcal":null,"sugarGrams":null,"beverage":"soju","alcoholGrams":16,
              "drinks":2,"note":"회식"}
         ]"#;
         let records: Vec<HealthRecord> = serde_json::from_str(raw).unwrap();
@@ -496,6 +498,7 @@ mod health_tests {
         assert_eq!(records[0].sugar_grams, Some(8.5));
         assert_eq!(records[0].until, Some(1700001800000));
         assert_eq!(records[1].alcohol_grams, Some(16.0));
+        assert_eq!(records[1].beverage.as_deref(), Some("soju"));
         assert_eq!(records[1].drinks, Some(2.0));
         assert_eq!(records[1].until, None);
         // 셸로 넘길 때도 같은 이름으로 나가야 한다.

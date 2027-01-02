@@ -10,7 +10,8 @@ def jniStage = useRuntimeShell ? 'bootstrapJniLibs' : 'bundledJniLibs'
 
 android {
     namespace 'dev.rycont.outerlock'
-    compileSdk 36
+    // 37: 음주 기록 클래스(AlcoholConsumptionRecord)가 API 37에 들어왔다.
+    compileSdk 37
     defaultConfig {
         applicationId 'dev.rycont.outerlock'
         minSdk (useRuntimeShell ? 28 : 26)

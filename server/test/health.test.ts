@@ -28,8 +28,8 @@ beforeAll(() => {
 CREATE TABLE entities (name TEXT PRIMARY KEY, kind TEXT NOT NULL, groups TEXT NOT NULL) STRICT;
 CREATE TABLE devices (id TEXT PRIMARY KEY, platform TEXT NOT NULL, token TEXT NOT NULL, secret TEXT, updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE health_records (id TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL,
- until INTEGER, label TEXT NOT NULL, meal TEXT, kcal REAL, sugar_grams REAL, alcohol_grams REAL,
- drinks REAL, note TEXT, created_at INTEGER NOT NULL) STRICT;
+ until INTEGER, label TEXT NOT NULL, meal TEXT, kcal REAL, sugar_grams REAL, beverage TEXT,
+ alcohol_grams REAL, drinks REAL, note TEXT, created_at INTEGER NOT NULL) STRICT;
 CREATE INDEX health_records_at ON health_records (at);
 INSERT INTO devices VALUES ('dev_1','android','fcm-fixture-token-0001','${SECRET}',0);
 `)
@@ -68,6 +68,7 @@ describe('writing a record', () => {
                 kind: 'alcohol',
                 at: Date.now() - 1_800_000,
                 label: '소주 한 잔',
+                beverage: 'soju',
                 alcoholGrams: 8,
                 drinks: 0.8,
             },
@@ -78,6 +79,7 @@ describe('writing a record', () => {
         })
         expect(rows.map((row: any) => row.id)).toEqual(['meal-1', 'drink-1'])
         expect(rows[1].alcoholGrams).toBe(8)
+        expect(rows[1].beverage).toBe('soju')
         expect(rows[1].meal).toBeNull()
     })
 
