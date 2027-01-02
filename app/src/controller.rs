@@ -821,6 +821,35 @@ pub fn phone_home_arrival(platform: &dyn Platform, id: &str) -> Result<(), Error
     api.feature_off(&token, SOCIAL_MODE)
 }
 
+/// 백그라운드에서도 기록이 Health Connect로 넘어가야 한다. 앱을 열 때만
+/// 넘기면, 기록을 남긴 뒤 앱을 안 열면 헬스커넥트에 안 들어간 채로 남는다.
+/// 최근 이틀치만 넘긴다: 그보다 오래된 기록은 앱을 열 때 정리된다.
+#[cfg(target_os = "android")]
+fn write_health_background(api: &Api, platform: &dyn Platform) {
+    let records = match api.health_records(None, platform.device_secret().as_deref()) {
+        Ok(records) => records,
+        Err(error) => {
+            crate::alog!("health: 기록을 읽지 못했다: {error:?}");
+            return;
+        }
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as i64)
+        .unwrap_or_default();
+    let recent: Vec<_> = records
+        .into_iter()
+        .filter(|record| record.at >= now - 2 * 24 * 60 * 60 * 1000)
+        .collect();
+    if recent.is_empty() {
+        return;
+    }
+    match platform.write_health_records(&recent) {
+        Ok(()) => crate::alog!("health: {}개를 백그라운드에서 넘겼다", recent.len()),
+        Err(reason) => crate::alog!("health: 넘기지 못했다: {reason}"),
+    }
+}
+
 #[cfg(target_os = "android")]
 #[cfg(target_os = "android")]
 fn phone_reconcile(api: &Api, platform: &dyn Platform, notify: bool) -> Result<bool, Error> {
@@ -842,6 +871,8 @@ fn phone_reconcile(api: &Api, platform: &dyn Platform, notify: bool) -> Result<b
         }
     );
     outcome.map_err(|_| Error::Store)?;
+    #[cfg(target_os = "android")]
+    write_health_background(api, platform);
     if notify {
         platform.notify(policy.locked);
     }
