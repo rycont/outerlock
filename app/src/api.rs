@@ -365,6 +365,41 @@ impl Api {
             .map(|entry| entry.name)
             .collect())
     }
+    /// 서버 카탈로그의 CLI 이름들. 재잠금 정리에서 "어떤 프로세스를 볼지"를 정하는
+    /// 목록이고, 잠금 여부와 무관하게 필요하다.
+    pub fn cli_catalog(&self, token: &AccessToken) -> Result<Vec<String>, Error> {
+        #[derive(Deserialize)]
+        struct Entry {
+            name: String,
+            kind: String,
+        }
+        let header = Zeroizing::new(format!("Bearer {}", token.raw.as_str()));
+        let url = format!("{}/catalog", self.1);
+        let mut response = self
+            .0
+            .get(&url)
+            .header("accept", "application/json")
+            .header("cache-control", "no-cache")
+            .header("authorization", header.as_str())
+            .call()
+            .map_err(|_| Error::Network)?;
+        let status = response.status().as_u16();
+        let raw = response
+            .body_mut()
+            .with_config()
+            .limit(262_144)
+            .read_to_string()
+            .map_err(|_| Error::Malformed)?;
+        if status != 200 {
+            return Err(Error::Http(status));
+        }
+        let entries: Vec<Entry> = serde_json::from_str(&raw).map_err(|_| Error::Malformed)?;
+        Ok(entries
+            .into_iter()
+            .filter(|entry| entry.kind == "cli")
+            .map(|entry| entry.name)
+            .collect())
+    }
     /// 이 기기를 푸시 대상으로 등록한다. 서버는 같은 토큰을 한 행으로 합친다.
     ///
     /// 아직 호출자가 없다: FCM 토큰을 받아 오는 경로가 다음 커밋에서 붙는다.

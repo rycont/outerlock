@@ -5,4 +5,5 @@ pub mod hosthook_portal;
 pub mod hosthook_store;
 pub mod network;
 pub mod portal;
+pub mod reap;
 pub mod tray;

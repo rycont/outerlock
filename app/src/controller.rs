@@ -114,6 +114,9 @@ struct Controller {
     chosen: std::collections::BTreeSet<String>,
     /// Which check refused the last login attempt, so the screen can name it.
     login_problem: Option<String>,
+    /// 서버 카탈로그의 CLI 이름들. 재잠금 정리의 대상 목록이다.
+    #[cfg(not(target_os = "android"))]
+    cli_targets: Vec<String>,
 }
 
 pub fn run(
@@ -145,6 +148,8 @@ fn run_with_api(
             catalog_packages: std::collections::BTreeSet::new(),
             chosen: std::collections::BTreeSet::new(),
             login_problem: None,
+            #[cfg(not(target_os = "android"))]
+            cli_targets: Vec::new(),
         };
         // A saved session decides the first screen. This reads local storage only:
         // the window opens signed in instead of showing the sign-in card while the
@@ -684,6 +689,14 @@ impl Controller {
             if self.platform.publish_host_policy(&state).is_err() && self.view.status.is_empty() {
                 self.view.status = HOST_POLICY_ERROR.into();
             }
+            // 대상 목록은 카탈로그에서 온다. 앱은 프로세스를 보지 않고, 호스트 훅이
+            // 이 목록에 있는 이름의 프로세스에만 스스로 타이머를 건다.
+            if let Some(token) = self.token.as_ref()
+                && let Ok(names) = self.api.cli_catalog(token)
+            {
+                self.cli_targets = names;
+            }
+            crate::desktop::reap::observe(state.locked, &state.cli, &self.cli_targets);
         }
         // The notification answers the push, and it carries the state the server
         // just returned. A timer never produces one.

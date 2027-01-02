@@ -107,6 +107,7 @@ jobs:
             cmp "out/host-hook/$name" "$hook/$name"
           done
           bash linux/host-hook/test/flatpak-exec-policy.sh "$hook/outerlockexec.so"
+          bash linux/host-hook/test/flatpak-reap-policy.sh
           python3 linux/host-hook/test/flatpak-network-policy.py "$hook/outerlockexec.so"
           python3 - <<'PY'
           from pathlib import Path

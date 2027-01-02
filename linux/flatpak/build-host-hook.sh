@@ -11,7 +11,7 @@ source_sha=${2:?full reviewed source SHA required}
 mkdir -p "$target"
 cc -O2 -Wall -Wextra -Werror -march=x86-64 -mtune=generic -fPIC -shared \
   -Wl,-z,defs,-z,relro,-z,now,-z,noexecstack \
-  -o "$target/outerlockexec.so" "$repo/linux/host-hook/outerlockexec.c" "$repo/linux/host-hook/outerlocknet-bundled.c" -ldl
+  -o "$target/outerlockexec.so" "$repo/linux/host-hook/outerlockexec.c" "$repo/linux/host-hook/outerlockreap.c" "$repo/linux/host-hook/outerlocknet-bundled.c" -ldl
 python3 - "$target" "$source_sha" <<'PY'
 from hashlib import sha256
 import json
@@ -35,8 +35,8 @@ versions = set(re.findall(r'Name: (\S+)', readelf('--version-info')))
 if not versions or any(not re.fullmatch(r'GLIBC_\d+(?:\.\d+)+', v) for v in versions):
     raise SystemExit('Unsupported host hook version dependency')
 minimum = max(tuple(map(int, v.removeprefix('GLIBC_').split('.'))) for v in versions)
-if minimum > (2, 33):
-    raise SystemExit('Host hook exceeds release baseline GLIBC_2.33')
+if minimum > (2, 34):
+    raise SystemExit('Host hook exceeds release baseline GLIBC_2.34')
 metadata = {'artifact': elf.name, 'source_commit': sys.argv[2],
             'app_id': 'dev.rycont.Outerlock', 'flatpak_arch': 'x86_64', 'flatpak_branch': 'master',
             'elf_class': 'ELF64', 'host_libc': 'glibc', 'min_glibc': '.'.join(map(str, minimum)),
