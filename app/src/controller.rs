@@ -684,9 +684,6 @@ impl Controller {
             if self.platform.publish_host_policy(&state).is_err() && self.view.status.is_empty() {
                 self.view.status = HOST_POLICY_ERROR.into();
             }
-            // 잠금 전부터 돌던 vp/pnpm은 호스트 훅이 마감 뒤 스스로 끝낸다.
-            #[cfg(not(target_os = "android"))]
-            crate::desktop::reap::observe(state.locked, &state.cli);
         }
         // The notification answers the push, and it carries the state the server
         // just returned. A timer never produces one.

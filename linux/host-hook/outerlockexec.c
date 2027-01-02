@@ -12,11 +12,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "outerlock-hook.h"
-
 extern char *program_invocation_short_name;
 
+#define MAX_NAME 64
 #define MAX_CAND 6
+#define MAX_POLICY (256 * MAX_NAME)
 
 static int valid_name(const char *name, size_t n) {
     if (n == 0 || n >= MAX_NAME) return 0;
@@ -53,8 +53,7 @@ int outerlock_open_snapshot_file(const char *leaf) {
     return fd;
 }
 
-__attribute__((visibility("hidden")))
-ssize_t outerlock_read_policy(char buf[MAX_POLICY + 1]) {
+static ssize_t read_policy(char buf[MAX_POLICY + 1]) {
     int fd = outerlock_open_snapshot_file("outerlock.exec-deny");
     if (fd < 0) return -1;
     size_t total = 0;
@@ -117,6 +116,9 @@ int allow_user_policy(void) {
 __attribute__((constructor))
 static void outerlockexec_init(void) {
     if (!allow_user_policy()) return;
+    char policy[MAX_POLICY + 1];
+    ssize_t size = read_policy(policy);
+    if (size <= 0) return;
 
     /* gather candidate names */
     char cand[MAX_CAND][MAX_NAME];
@@ -169,18 +171,10 @@ static void outerlockexec_init(void) {
         }
     }
 
-    /* 잠금이 걸리기 전에 시작한 프로세스도 대기 파일을 알아채야 하므로, 차단
-     * 목록을 읽기 전에 감시를 건다. 목록이 비어 있어도(풀린 상태) 걸린다. */
-    outerlock_start_reaper(cand, nc);
-
-    char policy[MAX_POLICY + 1];
-    ssize_t size = outerlock_read_policy(policy);
-    if (size <= 0) return;
-
     const char *end = policy + size;
     for (const char *p = policy; p < end;) {
         const char *nl = memchr(p, '\n', (size_t)(end - p));
-        if (!nl) break;
+        if (!nl) return;
         size_t len = (size_t)(nl - p);
         for (int i = 0; i < nc; i++)
             if (strlen(cand[i]) == len && !memcmp(cand[i], p, len))

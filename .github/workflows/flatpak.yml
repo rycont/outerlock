@@ -45,7 +45,6 @@ jobs:
           cc -O2 -Wall -Wextra -Werror -o /tmp/outerlock-privilege-fixture linux/host-hook/test/flatpak-privilege-fixture.c
           /tmp/outerlock-privilege-fixture
           python3 linux/host-hook/test/flatpak-network-policy.py out/host-hook/outerlockexec.so
-          bash linux/host-hook/test/flatpak-reap-policy.sh
       - name: Set up desktop test and AppStream tools
         run: |
           sudo apt-get update -q
