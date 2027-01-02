@@ -77,6 +77,17 @@ impl Phone {
         self.call(|env, o| env.call_method(o, name, "()Z", &[])?.z())
             .unwrap_or(false)
     }
+    /// 앱 클래스로더에서 정적 메서드를 찾아 boolean으로 부른다. 서비스 쪽
+    /// 호출과 같은 방식이라, 답을 못 받으면 `None`이다.
+    fn static_bool(&self, class_name: &str, method: &str) -> Option<bool> {
+        self.call(|env, services| {
+            let loader = app_loader(env, services)?;
+            let class = crate::android::shizuku::service::app_class(env, loader.as_obj(), class_name)
+                .map_err(|_| jni::errors::Error::JniCall(jni::errors::JniError::Unknown))?;
+            env.call_static_method(&class, method, "()Z", &[])?.z()
+        })
+        .ok()
+    }
     fn bool_arg(&self, name: &str, value: &str) -> bool {
         self.call(|env, o| {
             let s = env.new_string(value)?;
@@ -220,6 +231,11 @@ impl Platform for Phone {
     }
     fn has_home(&self) -> bool {
         self.bool("hasHome")
+    }
+    fn shizuku_connected(&self) -> Option<bool> {
+        // 셸 서비스가 지금 붙어 있는지만 묻는다. 붙이려 시도하지 않으므로
+        // 설정 화면을 열었다고 권한 창이 뜨지 않는다.
+        self.static_bool("dev.rycont.outerlock.ShellBridge", "connected")
     }
     fn current_home(&self, id: &str) -> bool {
         self.put("currentHome", id).is_ok()

@@ -282,6 +282,10 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y pkg-config libfontconfig1-dev
       - name: Build the desktop binaries
+        env:
+          # The sequence this run will publish under, decided above, goes into
+          # the binary so the app reports what it is, not what launched it.
+          OUTERLOCK_RUNTIME_SEQUENCE: ${{ inputs.runtime-sequence || needs.changes.outputs.sequence }}
         run: |
           set -euo pipefail
           # The runtime public key is public: it comes from the APK signing
@@ -289,9 +293,7 @@ jobs:
           export OUTERLOCK_RUNTIME_PUBLIC_KEY
           OUTERLOCK_RUNTIME_PUBLIC_KEY=$(APK_CERT=android/apk-signing-cert.pem bash ci/runtime-public-key.sh)
           export OUTPUT="$PWD/out/linux"
-          # Tests and lint run in the parallel test-linux job so the release
-          # build is the only thing on this job's clock.
-          OUTERLOCK_SKIP_CHECKS=1 bash ci/build-runtime-linux.sh
+          bash ci/build-runtime-linux.sh
       - name: Save the desktop artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -352,6 +354,8 @@ jobs:
           sudo apt-get install -y pkg-config libfontconfig1-dev
           ci/setup-android.sh
       - name: Android runtime and bootstrap libraries
+        env:
+          OUTERLOCK_RUNTIME_SEQUENCE: ${{ inputs.runtime-sequence || needs.changes.outputs.sequence }}
         run: |
           set -euo pipefail
           export OUTERLOCK_RUNTIME_PUBLIC_KEY

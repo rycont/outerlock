@@ -10,7 +10,7 @@ build-options:
 finish-args:
   - --share=network
   - --share=ipc
-  - --socket=x11
+  - --socket=wayland
   - --talk-name=org.kde.StatusNotifierWatcher
 modules:
   - name: outerlock

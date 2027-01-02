@@ -33,22 +33,8 @@ fn main() -> Result<(), slint::PlatformError> {
             | "connections-on"
             | "setup-shizuku"
     ));
-    window.set_preview_connection_rows(matches!(
-        mode,
-        "connections-off"
-            | "connections-on"
-            | "connections-desktop"
-            | "login-desktop-settings"
-            | "login-phone-settings"
-    ));
-    window.set_preview_shizuku_connected(mode == "connections-on");
-    window.set_preview_home_setup(
-        match mode {
-            "setup-shizuku" => "shizuku",
-            _ => "",
-        }
-        .into(),
-    );
+    window.set_shizuku_known(matches!(mode, "connections-off" | "connections-on" | "setup-shizuku"));
+    window.set_shizuku_connected(mode == "connections-on");
     window.on_valid_minutes(|s| outerlock::valid_unlock_minutes(s.as_str()));
     window.set_signed_in(!matches!(
         mode,
@@ -144,7 +130,7 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.set_signed_in(true);
         }
     });
-    window.on_preview_open_extension(|| println!("fixture: open desktop extension install link"));
+    window.on_install_extension(|| println!("fixture: open desktop extension install link"));
     window.on_register_home(|| println!("fixture: register current Android location"));
     window.on_open_social(|minutes| println!("fixture social minutes: {minutes}"));
     window.on_open_emergency(|minutes| println!("fixture emergency minutes: {minutes}"));

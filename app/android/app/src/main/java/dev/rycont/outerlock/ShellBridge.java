@@ -51,6 +51,16 @@ public final class ShellBridge {
     }
 
     /**
+     * True when the shell service is bound right now. Asks nothing and binds
+     * nothing, so a screen can show the state without waking Shizuku.
+     */
+    public static boolean connected() {
+        synchronized (LOCK) {
+            return service != null;
+        }
+    }
+
+    /**
      * True when the service is bound and usable. Binds on first use.
      *
      * A vendor power manager can freeze the Shizuku app in the background; the

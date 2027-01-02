@@ -3,7 +3,7 @@ import { Heading, Card, TapCard, Note } from "../primitives.slint";
 
 export global SetupHome {
     public pure function shows-passkey-card(s: HomeState) -> bool { return s.screen == Screen.home && !s.signed-in; }
-    public pure function shows-shizuku-preview-card(s: HomeState) -> bool { return s.signed-in && s.screen == Screen.home && s.phone && !s.preview-shizuku-connected && s.preview-home-setup == "shizuku"; }
+    public pure function shows-shizuku-card(s: HomeState) -> bool { return s.signed-in && s.screen == Screen.home && s.phone && s.shizuku-known && !s.shizuku-connected; }
     public pure function shows-location-card(s: HomeState) -> bool { return s.signed-in && s.phone && !s.has-home && s.screen == Screen.home; }
 }
 

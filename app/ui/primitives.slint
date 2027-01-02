@@ -153,8 +153,11 @@ export component Chip inherits Action {
 }
 
 // Provider List precedent: leading label, 24px trailing slot and a 53px row.
+// A row that explains itself carries the explanation under the label.
 export component SettingsRow inherits Rectangle {
     in property <string> label;
+    // One line under the label saying what the row does. Empty rows stay 53px.
+    in property <string> description;
     in property <bool> enabled: true;
     in property <bool> disclosure: true;
     in property <bool> information-only: false;
@@ -162,7 +165,7 @@ export component SettingsRow inherits Rectangle {
     in property <string> trailing-status;
     callback clicked;
     min-height: 53px;
-    max-height: 53px;
+    max-height: root.description == "" ? 53px : 76px;
     vertical-stretch: 0;
     background: root.enabled && !root.information-only && hit.pressed ? Theme.pane : transparent;
     forward-focus: keys;
@@ -174,15 +177,24 @@ export component SettingsRow inherits Rectangle {
     }
     HorizontalLayout {
         spacing: 24px;
-        Text {
-            text: root.label;
-            color: root.enabled ? Theme.ink : Theme.dim;
-            font-size: 18px;
-            font-weight: 700;
-            vertical-alignment: center;
-            wrap: word-wrap;
-            overflow: elide;
+        VerticalLayout {
+            spacing: 2px;
             horizontal-stretch: 1;
+            Text {
+                text: root.label;
+                color: root.enabled ? Theme.ink : Theme.dim;
+                font-size: 18px;
+                font-weight: 700;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+            if root.description != "" : Text {
+                text: root.description;
+                color: Theme.dim;
+                font-size: 13px;
+                wrap: word-wrap;
+                overflow: elide;
+            }
         }
         if root.trailing-status != "" : Text {
             text: root.trailing-status;

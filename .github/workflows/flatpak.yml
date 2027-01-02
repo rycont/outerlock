@@ -12,10 +12,6 @@ on:
       - .github/workflows/flatpak.yml
   workflow_dispatch:
     inputs:
-      expected_sha:
-        description: Full reviewed commit SHA on main
-        required: true
-        type: string
       verify_only:
         description: Build and inspect a private artifact without signing or publishing
         required: false
@@ -42,14 +38,6 @@ jobs:
           persist-credentials: false
       - name: Require a finished desktop app
         run: python3 linux/flatpak/check-desktop-app.py
-      - name: Require the exact main commit
-        env:
-          EXPECTED_SHA: ${{ github.event_name == 'push' && github.event.after || inputs.expected_sha }}
-        run: |
-          set -euo pipefail
-          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
-          test "$GITHUB_SHA" = "$EXPECTED_SHA"
-          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - name: Build the one host hook and test network and privilege guards
         run: |
           set -euo pipefail

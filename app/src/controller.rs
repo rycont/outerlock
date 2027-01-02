@@ -53,6 +53,8 @@ pub struct View {
     pub status: String,
     /// Shizuku 셸이 응답하지 않을 때의 안내. 비어 있으면 카드를 띄우지 않는다.
     pub shizuku_problem: String,
+    /// 폰에서 Shizuku 셸이 붙어 있는지. None이면 이 플랫폼이 답할 수 없다.
+    pub shizuku_connected: Option<bool>,
 }
 pub enum Command {
     SignIn,
@@ -573,12 +575,15 @@ impl Controller {
             if let Err(reason) = self.platform.reconcile_phone(&state, &known) {
                 self.view.status = format!("{} · {}", APPLY_ERROR, reason);
                 self.view.shizuku_problem = reason.clone();
+                // 적용이 실패한 이유를 화면이 그대로 보여준다. 여기서 다시 읽지 않는다.
+                self.view.shizuku_connected = self.platform.shizuku_connected();
                 return;
             }
             if self.view.status.starts_with(APPLY_ERROR) || self.view.status == PHONE_ERROR {
                 self.view.status.clear();
             }
             self.view.shizuku_problem.clear();
+            self.view.shizuku_connected = self.platform.shizuku_connected();
         }
         if !self.platform.is_phone() {
             // 게시 실패는 해제가 아니다. 이전 스냅샷을 그대로 두고 상태만 알린다.

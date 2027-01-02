@@ -13,13 +13,16 @@ pub trait Platform: Send + Sync + 'static {
     }
     /// What this install is actually running, when the platform can say.
     fn runtime_label(&self) -> Option<String> {
-        // The launcher started this runtime and says which one in the
-        // environment, so a desktop build reads one place instead of each
-        // platform growing its own answer.
-        std::env::var("OUTERLOCK_RUNTIME_SEQUENCE")
-            .ok()
-            .filter(|value| !value.is_empty() && value.chars().all(|c| c.is_ascii_digit()))
-            .map(|value| format!("런타임 {value}"))
+        // 이 바이너리가 게시될 때 정해진 시퀀스가 가장 정확하다. 그 값이 없는
+        // 빌드(로컬 빌드, 이 기능 이전 바이너리)만 런처가 알려준 값을 쓴다.
+        let built = option_env!("OUTERLOCK_BUILT_SEQUENCE").filter(|value| !value.is_empty());
+        let sequence = match built {
+            Some(sequence) => Some((*sequence).to_string()),
+            None => std::env::var("OUTERLOCK_RUNTIME_SEQUENCE")
+                .ok()
+                .filter(|value| !value.is_empty() && value.chars().all(|c| c.is_ascii_digit())),
+        };
+        sequence.map(|value| format!("런타임 {value}"))
     }
     /// Opens an address in whatever this platform uses for links.
     fn open_uri(&self, url: &str) -> Result<(), Error> {
@@ -91,6 +94,10 @@ pub trait Platform: Send + Sync + 'static {
     }
     fn has_home(&self) -> bool {
         false
+    }
+    /// 폰에서 Shizuku 셸이 붙어 있는지. 데스크톱에는 이 개념이 없어 답하지 않는다.
+    fn shizuku_connected(&self) -> Option<bool> {
+        None
     }
     #[cfg(target_os = "android")]
     fn current_home(&self, _: &str) -> bool {

@@ -65,7 +65,6 @@ export component AppWindow inherits Window {
     default-font-family: "SUIT";
     background: Theme.base;
 
-    in property <color> diagnostic-marker: transparent;
 
     in property <bool> phone;
     in property <bool> signed-in;
@@ -76,10 +75,9 @@ export component AppWindow inherits Window {
     in property <bool> emergency-enabled;
     in property <bool> emergency-active;
     in property <bool> has-home;
-    // Offline preview fixtures set these; neither platform supplies live connection status.
-    in property <bool> preview-connection-rows;
-    in property <bool> preview-shizuku-connected;
-    in property <string> preview-home-setup;
+    // Shizuku state comes from the phone. Known is false until the phone answers.
+    in property <bool> shizuku-known;
+    in property <bool> shizuku-connected;
     in property <string> balance;
     in property <string> open-until;
     // 열린 창이 화면에 있으면 "지금 잠그기"를 누를 수 있다.
@@ -108,8 +106,8 @@ export component AppWindow inherits Window {
         open-until: root.open-until,
         phone: root.phone,
         has-home: root.has-home,
-        preview-home-setup: root.preview-home-setup,
-        preview-shizuku-connected: root.preview-shizuku-connected,
+        shizuku-known: root.shizuku-known,
+        shizuku-connected: root.shizuku-connected,
     };
     private property <string> page-title: screen == Screen.settings ? "설정" :
         screen == Screen.emergency ? "긴급 잠금 해제" :
@@ -122,7 +120,7 @@ export component AppWindow inherits Window {
     private property <length> page-bottom: 32px;
 
     callback sign-in();
-    callback preview-open-extension();
+    callback install-extension();
     callback open-social(string);
     pure callback valid-minutes(string) -> bool;
     callback stop-social();
@@ -162,7 +160,7 @@ export component AppWindow inherits Window {
                     if BalanceHome.shows-card(root.home-state) : BalanceCard { balance: root.balance; window-width: root.width; }
                     if SocialHome.shows-card(root.home-state) : SocialCard { window-width: root.width; }
                     if OpenWindowHome.shows-card(root.home-state) : OpenWindowCard { open-until: root.open-until; open-targets: root.open-targets; }
-                    if SetupHome.shows-shizuku-preview-card(root.home-state) : ShizukuCard {}
+                    if SetupHome.shows-shizuku-card(root.home-state) : ShizukuCard {}
                     if root.shizuku-problem != "" : ShizukuProblemCard { problem: root.shizuku-problem; retry => { root.retry-shizuku(); } }
                     if SetupHome.shows-location-card(root.home-state) : LocationCard { busy: root.busy; register-home => { root.register-home(); } }
                     if SetupHome.shows-passkey-card(root.home-state) : PasskeyCard { busy: root.busy; sign-in => { root.sign-in(); } }
@@ -209,6 +207,7 @@ export component AppWindow inherits Window {
                         spacing: 18px;
                         if root.phone : SettingsRow {
                             label: "현재 위치를 집으로 설정";
+                            description: "집에 도착하면 사회적상황모드가 꺼져요.";
                             disclosure: false;
                             enabled: !root.busy;
                             clicked => { root.register-home(); }
@@ -216,28 +215,25 @@ export component AppWindow inherits Window {
                         if root.phone : SettingsDivider {}
                         SettingsRow {
                             label: "긴급 잠금 해제";
+                            description: "잔액을 2배로 쓰고 잠금을 풀어요.";
                             disclosure: root.signed-in && (root.emergency-enabled || root.emergency-active);
                             information-only: !self.disclosure;
                             trailing-status: self.disclosure ? "" : "사용할 수 없음";
                             clicked => { root.navigate(Screen.emergency); }
                         }
-                        if root.preview-connection-rows && root.phone : SettingsDivider {}
-                        if root.preview-connection-rows && root.phone : SettingsRow {
+                        if root.phone : SettingsDivider {}
+                        if root.phone : SettingsRow {
                             label: "Shizuku";
                             disclosure: false;
                             information-only: true;
-                            trailing-status: root.preview-shizuku-connected ? "연결됨" : "연결 안 됨";
+                            trailing-status: !root.shizuku-known ? "" : (root.shizuku-connected ? "연결됨" : "연결 안 됨");
                         }
-                        if root.preview-connection-rows && !root.phone : SettingsDivider {}
-                        if root.preview-connection-rows && !root.phone : SettingsRow {
-                            label: "명령어 차단 설치";
-                            clicked => { root.navigate(Screen.cli-install); }
-                        }
-                        if root.preview-connection-rows && !root.phone : SettingsDivider {}
-                        if root.preview-connection-rows && !root.phone : SettingsRow {
+                        if !root.phone : SettingsDivider {}
+                        if !root.phone : SettingsRow {
                             label: "브라우저 확장 설치";
+                            description: "Zen에서 잠긴 사이트를 막아요. 누르면 Zen이 열려요.";
                             external-link: true;
-                            clicked => { root.preview-open-extension(); }
+                            clicked => { root.install-extension(); }
                         }
                     }
                     if root.status != "" : Note { text: root.status; color: #813A27; }
@@ -366,9 +362,4 @@ export component AppWindow inherits Window {
         }
     }
 
-    Rectangle {
-        visible: root.diagnostic-marker != transparent;
-        x: 4px; y: root.insets.top + 6px; width: 14px; height: 14px;
-        background: root.diagnostic-marker;
-    }
 }

@@ -96,6 +96,14 @@ fn render(ui: &AppWindow, v: View) {
     )));
     ui.set_status(v.status.into());
     ui.set_shizuku_problem(v.shizuku_problem.into());
+    match v.shizuku_connected {
+        Some(connected) => {
+            ui.set_shizuku_known(true);
+            ui.set_shizuku_connected(connected);
+        }
+        // 답을 못 받았으면 연결됨으로 그리지 않는다.
+        None => ui.set_shizuku_known(false),
+    }
 }
 
 thread_local! {
@@ -138,14 +146,6 @@ pub fn valid_unlock_minutes(text: &str) -> bool {
 
 fn window(platform: Arc<dyn Platform>) -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
-    #[cfg(feature = "diagnostic-runtime")]
-    if let Some(marker) = match option_env!("OUTERLOCK_DIAGNOSTIC_VARIANT") {
-        Some("A") => Some(slint::Color::from_rgb_u8(8, 221, 91)),
-        Some("B") => Some(slint::Color::from_rgb_u8(236, 21, 190)),
-        _ => None,
-    } {
-        ui.set_diagnostic_marker(marker);
-    }
     ui.set_phone(platform.is_phone());
     ui.on_valid_minutes(|s| valid_unlock_minutes(s.as_str()));
 
@@ -206,7 +206,7 @@ fn window(platform: Arc<dyn Platform>) -> Result<(), slint::PlatformError> {
     handler!(on_stop_social, Command::SocialOff);
     handler!(on_register_home, Command::Home);
     handler!(on_retry_shizuku, Command::RetryShizuku);
-    handler!(on_preview_open_extension, Command::InstallExtension);
+    handler!(on_install_extension, Command::InstallExtension);
     let tx = commands.clone();
     let weak = ui.as_weak();
     ui.on_close_window(move || {
@@ -229,9 +229,21 @@ fn window(platform: Arc<dyn Platform>) -> Result<(), slint::PlatformError> {
     // A click on the tray icon shows or hides this window; the icon carries the
     // lock state, so the window can stay closed.
     #[cfg(not(target_os = "android"))]
+    let shown = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    // Closing the window hides it. The lock keeps running, so the process must
+    // outlive the window and the tray brings it back.
+    #[cfg(not(target_os = "android"))]
+    ui.window().on_close_requested({
+        let shown = std::sync::Arc::clone(&shown);
+        move || {
+            shown.store(false, std::sync::atomic::Ordering::Relaxed);
+            slint::CloseRequestResponse::HideWindow
+        }
+    });
+    #[cfg(not(target_os = "android"))]
     crate::desktop::tray::start({
         let ui = ui.as_weak();
-        let shown = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let shown = std::sync::Arc::clone(&shown);
         move || {
             let ui = ui.clone();
             let shown = std::sync::Arc::clone(&shown);
@@ -253,7 +265,13 @@ fn window(platform: Arc<dyn Platform>) -> Result<(), slint::PlatformError> {
     ui.invoke_take_focus();
     slint::invoke_from_event_loop(move || platform.signal_runtime_ready())
         .map_err(|_| slint::PlatformError::from("Outerlock UI did not start"))?;
-    ui.run()
+    // A closed window is not a quit: only an explicit quit ends the loop, so the
+    // lock keeps running while the window is hidden.
+    #[cfg(not(target_os = "android"))]
+    let result = slint::run_event_loop_until_quit();
+    #[cfg(target_os = "android")]
+    let result = ui.run();
+    result
 }
 
 #[cfg(not(target_os = "android"))]
