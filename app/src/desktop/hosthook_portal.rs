@@ -152,10 +152,11 @@ fn sha256(bytes: &[u8]) -> String {
 /// 넘겨 다음 실행에서 피커 없이 재확인할 수 있게 한다.
 pub fn readback(on_id: &dyn Fn(&str)) -> Verdict {
     match readback_inner(on_id) {
-        Ok(verdict) => verdict,
+        // 파일을 읽으려 한 시도가 결과 없이 끝나면 "읽지 못했다"로 남긴다.
+        Ok(verdict) => verdict.after_read_attempt(),
         Err(reason) => {
             log(&format!("확인 실패: {reason}"));
-            Verdict::Unverified
+            Verdict::FileNotRead
         }
     }
 }

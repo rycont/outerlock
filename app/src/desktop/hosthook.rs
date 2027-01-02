@@ -18,8 +18,9 @@ pub const CREATE_COMMAND: &str = "sudo sh -c 'set -C; umask 022; : > /etc/ld.so.
 pub const MAX_BYTES: usize = 64 * 1024;
 
 /// 확인 결과. `Unverified`는 "확인하지 못했다"이지 "없다"가 아니다.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Verdict {
+    #[default]
     Unverified,
     Cancelled,
     WrongFile,

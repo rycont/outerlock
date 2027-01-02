@@ -55,6 +55,16 @@ pub struct View {
     pub shizuku_problem: String,
     /// 폰에서 Shizuku 셸이 붙어 있는지. None이면 이 플랫폼이 답할 수 없다.
     pub shizuku_connected: Option<bool>,
+    /// 호스트 훅 등록 확인 결과와, 안내를 제공해도 되는 설치인지.
+    #[cfg(not(target_os = "android"))]
+    pub host_hook: crate::desktop::hosthook::Verdict,
+    #[cfg(not(target_os = "android"))]
+    pub host_hook_guidance: bool,
+    #[cfg(not(target_os = "android"))]
+    pub host_hook_checking: bool,
+    /// "없음"은 30초만 신선하다. 그때까지 카드가 살아 있고, 지나면 확인 전으로 돌아간다.
+    #[cfg(not(target_os = "android"))]
+    pub host_hook_expires: Option<Instant>,
 }
 pub enum Command {
     SignIn,
@@ -73,6 +83,13 @@ pub enum Command {
     InstallExtension,
     /// 서버가 잠금 변경을 밀어 줬다.
     LockChanged,
+    /// 호스트 등록 항목 확인을 시작한다(포털 선택기는 작업 스레드에서 연다).
+    CheckHostHook,
+    /// 확인 결과. 작업 스레드가 돌려준다.
+    #[cfg(not(target_os = "android"))]
+    HostHookChecked(crate::desktop::hosthook::Verdict),
+    /// 사용자가 "설정 파일이 없다"고 알렸다. 없는 것을 확인한 것은 아니다.
+    ReportMissingHostFile,
 }
 struct Controller {
     api: Api,
@@ -138,12 +155,52 @@ fn run_with_api(
         if !publish(c.view.clone()) {
             return;
         }
+        // 안내 자격은 페이로드 검사라 포털 없이도 알 수 있다. 기억한 문서가 있으면
+        // 피커를 열지 않고 조용히 다시 확인한다.
+        #[cfg(not(target_os = "android"))]
+        {
+            c.view.host_hook_guidance = crate::desktop::hosthook_portal::guidance_available();
+            if let Some(id) = crate::desktop::hosthook_store::remembered() {
+                let tx = c.auth_tx.clone();
+                thread::spawn(move || {
+                    let verdict = match crate::desktop::hosthook_portal::recheck(&id) {
+                        // 이번에 못 읽었어도 지난 확인이 찾은 것은 남긴다.
+                        crate::desktop::hosthook::Verdict::Unverified
+                        | crate::desktop::hosthook::Verdict::FileNotRead => {
+                            crate::desktop::hosthook::Verdict::PreviousEntryPresent
+                        }
+                        other => other,
+                    };
+                    if matches!(
+                        verdict,
+                        crate::desktop::hosthook::Verdict::EntryAbsent
+                            | crate::desktop::hosthook::Verdict::OtherHookEntry
+                    ) {
+                        crate::desktop::hosthook_store::forget();
+                    }
+                    let _ = tx.send(Command::HostHookChecked(verdict));
+                });
+            }
+        }
         // 잠금이 바뀌면 서버가 밀어 준다. 창이 떠 있는 동안만 돈다.
         c.platform.watch_lock_changes(c.auth_tx.clone());
         loop {
+            // 신선도가 지난 "없음"은 확인 전으로 돌린다.
+            #[cfg(not(target_os = "android"))]
+            if let Some(expires) = c.view.host_hook_expires
+                && Instant::now() >= expires
+            {
+                c.view.host_hook = c.view.host_hook.after_snapshot_expiry();
+                c.view.host_hook_expires = None;
+                if !publish(c.view.clone()) {
+                    break;
+                }
+            }
             let next = c
                 .next_sync
                 .min(c.login.as_ref().map_or(c.next_sync, LoginAttempt::expires));
+            #[cfg(not(target_os = "android"))]
+            let next = next.min(c.view.host_hook_expires.unwrap_or(next));
             match commands.recv_timeout(next.saturating_duration_since(Instant::now())) {
                 Ok(command) => {
                     c.view.status.clear();
@@ -173,6 +230,43 @@ fn run_with_api(
 impl Controller {
     fn command(&mut self, command: Command) -> Result<(), Error> {
         match command {
+            // 확인은 사람이 파일을 고르는 시간만큼 걸린다. 컨트롤러 스레드를 막으면
+            // 창이 멈추므로 작업 스레드에서 돌리고 결과만 되받는다.
+            Command::CheckHostHook => {
+                #[cfg(not(target_os = "android"))]
+                {
+                    if self.view.host_hook_checking {
+                        return Ok(());
+                    }
+                    self.view.host_hook_checking = true;
+                    let tx = self.auth_tx.clone();
+                    std::thread::spawn(move || {
+                        let verdict = crate::desktop::hosthook_portal::readback(&|id| {
+                            crate::desktop::hosthook_store::remember(id)
+                        });
+                        let _ = tx.send(Command::HostHookChecked(verdict));
+                    });
+                }
+            }
+            #[cfg(not(target_os = "android"))]
+            Command::HostHookChecked(verdict) => {
+                self.view.host_hook = verdict;
+                self.view.host_hook_checking = false;
+                self.view.host_hook_expires =
+                    matches!(
+                        verdict,
+                        crate::desktop::hosthook::Verdict::EntryAbsent
+                            | crate::desktop::hosthook::Verdict::OtherHookEntry
+                    )
+                    .then(|| Instant::now() + Duration::from_secs(30));
+            }
+            Command::ReportMissingHostFile => {
+                #[cfg(not(target_os = "android"))]
+                {
+                    self.view.host_hook = crate::desktop::hosthook::Verdict::ReportedNoConfig;
+                    self.view.host_hook_checking = false;
+                }
+            }
             Command::LockNow => {
                 // 서버가 지금 상태를 다시 읽고 닫는다. 늦게 도착한 클릭도 안전하다.
                 if self.view.signed_in

@@ -30,6 +30,8 @@ futures-lite = "2"
 [target.'cfg(not(target_os = "android"))'.dependencies]
 async-io = "2.7.0"
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "accessibility", "backend-winit", "renderer-software", "software-renderer-systemfonts"] }
+# 클립보드는 Slint의 공개 API에 없어서, 같은 백엔드를 직접 잡고 쓴다.
+i-slint-backend-selector = "=1.19.1"
 zbus = "6.12.0"
 
 [target.'cfg(target_os = "android")'.dependencies]

@@ -28,7 +28,7 @@ enum Route {
     Home,
     Settings,
     Emergency,
-    CliInstall,
+    HostHook,
 }
 
 impl Route {
@@ -37,7 +37,7 @@ impl Route {
             Self::Home => Screen::Home,
             Self::Settings => Screen::Settings,
             Self::Emergency => Screen::Emergency,
-            Self::CliInstall => Screen::CliInstall,
+            Self::HostHook => Screen::HostHook,
         }
     }
 }
@@ -47,7 +47,7 @@ fn route(screen: Screen) -> Route {
         Screen::Home => Route::Home,
         Screen::Settings => Route::Settings,
         Screen::Emergency => Route::Emergency,
-        Screen::CliInstall => Route::CliInstall,
+        Screen::HostHook => Route::HostHook,
     }
 }
 
@@ -96,6 +96,28 @@ fn render(ui: &AppWindow, v: View) {
     )));
     ui.set_status(v.status.into());
     ui.set_shizuku_problem(v.shizuku_problem.into());
+    #[cfg(not(target_os = "android"))]
+    {
+        use crate::desktop::hosthook;
+        ui.set_host_hook_checking(v.host_hook_checking);
+        ui.set_host_hook_status(
+            hosthook::shows_card(v.host_hook)
+                .then(|| v.host_hook.message())
+                .flatten()
+                .unwrap_or("")
+                .into(),
+        );
+        ui.set_host_hook_line(
+            hosthook::registration_line(v.host_hook_guidance, v.host_hook_checking, v.host_hook)
+                .unwrap_or("")
+                .into(),
+        );
+        ui.set_host_hook_command(
+            hosthook::creation_command(v.host_hook_guidance, v.host_hook_checking, v.host_hook)
+                .unwrap_or("")
+                .into(),
+        );
+    }
     match v.shizuku_connected {
         Some(connected) => {
             ui.set_shizuku_known(true);
@@ -207,6 +229,29 @@ fn window(platform: Arc<dyn Platform>) -> Result<(), slint::PlatformError> {
     handler!(on_register_home, Command::Home);
     handler!(on_retry_shizuku, Command::RetryShizuku);
     handler!(on_install_extension, Command::InstallExtension);
+    handler!(on_check_host_hook, Command::CheckHostHook);
+    handler!(on_report_missing_host_file, Command::ReportMissingHostFile);
+    #[cfg(not(target_os = "android"))]
+    ui.on_copy_host_hook_line({
+        let weak = ui.as_weak();
+        move || {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            let line = ui.get_host_hook_line().to_string();
+            if line.is_empty() {
+                return;
+            }
+            let copied = i_slint_backend_selector::with_platform(|platform| {
+                platform.set_clipboard_text(&line, slint::platform::Clipboard::default());
+                Ok(())
+            })
+            .is_ok();
+            if !copied {
+                eprintln!("[outerlock] host-hook: 클립보드에 넣지 못했다");
+            }
+        }
+    });
     let tx = commands.clone();
     let weak = ui.as_weak();
     ui.on_close_window(move || {

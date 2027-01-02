@@ -3297,6 +3297,7 @@ dependencies = [
  "chrono",
  "futures-lite",
  "getrandom 0.4.4",
+ "i-slint-backend-selector",
  "jni 0.21.1",
  "libc",
  "serde",

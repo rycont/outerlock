@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { KitRouter, KitScreen, RouteChange } from "@kit";
 import { Screen, HomeState } from "home-state.slint";
-import { Theme, Action, Card, Chip, Note, Heading, SettingsRow, SettingsDivider, CliSetupActions, Minutes, TargetKind, TargetRow, PickTargetRow } from "primitives.slint";
+import { Theme, Action, Card, Chip, Note, Heading, SettingsRow, SettingsDivider, HostHookActions, Minutes, TargetKind, TargetRow, PickTargetRow } from "primitives.slint";
 import { BalanceHome, BalanceCard } from "features/balance.slint";
 import { SocialHome, SocialCard, SocialUnlockBadge, SocialStopBadge } from "features/social-mode.slint";
 import { OpenWindowHome, OpenWindowCard, OpenWindowBadge } from "features/open-window.slint";
@@ -78,6 +78,11 @@ export component AppWindow inherits Window {
     // Shizuku state comes from the phone. Known is false until the phone answers.
     in property <bool> shizuku-known;
     in property <bool> shizuku-connected;
+    // 호스트 훅 등록 확인 상태. 문구는 Rust가 만든다.
+    in property <string> host-hook-status;
+    in property <string> host-hook-line;
+    in property <string> host-hook-command;
+    in property <bool> host-hook-checking;
     in property <string> balance;
     in property <string> open-until;
     // 열린 창이 화면에 있으면 "지금 잠그기"를 누를 수 있다.
@@ -111,7 +116,7 @@ export component AppWindow inherits Window {
     };
     private property <string> page-title: screen == Screen.settings ? "설정" :
         screen == Screen.emergency ? "긴급 잠금 해제" :
-        screen == Screen.cli-install ? "명령어 차단 설치" : "";
+        screen == Screen.host-hook ? "명령어 차단 설치" : "";
     // Slint exposes the keyboard's top edge; the sheet sits above it when it is up.
     private property <length> keyboard-top: root.virtual-keyboard-position.y > 0px && root.virtual-keyboard-position.y < root.height ? root.virtual-keyboard-position.y : root.height;
     private property <length> margin: 24px;
@@ -121,6 +126,9 @@ export component AppWindow inherits Window {
 
     callback sign-in();
     callback install-extension();
+    callback check-host-hook();
+    callback copy-host-hook-line();
+    callback report-missing-host-file();
     callback open-social(string);
     pure callback valid-minutes(string) -> bool;
     callback stop-social();
@@ -235,6 +243,12 @@ export component AppWindow inherits Window {
                             external-link: true;
                             clicked => { root.install-extension(); }
                         }
+                        if !root.phone : SettingsDivider {}
+                        if !root.phone : SettingsRow {
+                            label: "명령어 차단 설치";
+                            description: "터미널에서 잠긴 프로그램이 실행되지 않게 해요. 관리자 권한이 필요해요.";
+                            clicked => { root.navigate(Screen.host-hook); }
+                        }
                     }
                     if root.status != "" : Note { text: root.status; color: #813A27; }
                     if root.runtime-label != "" : Text {
@@ -287,7 +301,7 @@ export component AppWindow inherits Window {
         }
 
         KitScreen {
-            active: root.screen == Screen.cli-install;
+            active: root.screen == Screen.host-hook;
             change: root.change;
             ScrollView {
                 x: root.insets.left;
@@ -304,7 +318,15 @@ export component AppWindow inherits Window {
                     padding-bottom: root.page-bottom;
                     spacing: 12px;
                     PageHeader { title: root.page-title; back-label: "설정"; go-back => { root.back(); } }
-                    CliSetupActions {}
+                    HostHookActions {
+                        status: root.host-hook-status;
+                        line: root.host-hook-line;
+                        command: root.host-hook-command;
+                        checking: root.host-hook-checking;
+                        copy-line => { root.copy-host-hook-line(); }
+                        check => { root.check-host-hook(); }
+                        report-missing => { root.report-missing-host-file(); }
+                    }
                     Rectangle { vertical-stretch: 2; }
                 }
             }

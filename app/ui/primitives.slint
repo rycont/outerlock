@@ -256,6 +256,57 @@ export component CliSetupActions inherits VerticalLayout {
     Action { label: "설치 확인"; }
 }
 
+// 호스트 훅 등록 확인. 앱은 호스트 파일을 읽을 수 없어, 포털로 고른 사본에서 한 줄만 본다.
+export component HostHookActions inherits VerticalLayout {
+    in property <string> status;
+    // 등록해야 할 정확한 한 줄. 비어 있으면 안내하지 않는다.
+    in property <string> line;
+    // 설정 파일이 없을 때만 쓰는 생성 명령.
+    in property <string> command;
+    in property <bool> checking;
+    callback copy-line();
+    callback check();
+    callback report-missing();
+    spacing: 12px;
+    if root.status != "" : Note { text: root.status; }
+    if root.line != "" : VerticalLayout {
+        spacing: 6px;
+        Text { text: "호스트 파일과 상위 경로는 모두 root 소유여야 하고, root 외에는 수정할 수 없어야 해요."; color: Theme.dim; font-size: 13px; wrap: word-wrap; }
+        Text { text: "앱은 호스트 권한과 호환성을 확인할 수 없어요."; color: Theme.dim; font-size: 13px; wrap: word-wrap; }
+        Text { text: "조건을 충족할 때만 /etc/ld.so.preload에 한 줄을 추가하세요. 이 한 줄이 CLI 실행과 네트워크 차단을 모두 등록해요."; color: Theme.dim; font-size: 13px; wrap: word-wrap; }
+        Rectangle {
+            min-height: 40px;
+            border-radius: 8px;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.line;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 8px;
+                spacing: 8px;
+                Text {
+                    text: root.line;
+                    color: Theme.ink;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Action { label: "복사"; quiet: true; horizontal-stretch: 0; clicked => { root.copy-line(); } }
+            }
+        }
+    }
+    if root.command != "" : VerticalLayout {
+        spacing: 6px;
+        Text { text: "파일이 없을 때만 호스트 터미널에서 아래 명령으로 root 권한으로 만드세요."; color: Theme.dim; font-size: 13px; wrap: word-wrap; }
+        Text { text: root.command; color: Theme.ink; font-size: 12px; wrap: word-wrap; }
+        Text { text: "파일을 만든 뒤 다시 선택하세요. 이미 있으면 명령을 실행하지 말고 그대로 선택하세요."; color: Theme.dim; font-size: 13px; wrap: word-wrap; }
+    }
+    Action { label: "호스트 등록 항목 확인"; enabled: !root.checking; clicked => { root.check(); } }
+    if !root.checking : Action { label: "설정 파일이 없을 때 만드는 방법"; quiet: true; clicked => { root.report-missing(); } }
+    Text { text: "등록한 항목은 Flatpak을 제거하기 전에 먼저 지우세요."; color: Theme.dim; font-size: 13px; wrap: word-wrap; }
+}
+
 export component Minutes inherits Rectangle {
     in-out property <string> text <=> field.text;
     in property <bool> editor-style: false;
